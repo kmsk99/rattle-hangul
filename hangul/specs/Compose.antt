@@ -1,0 +1,333 @@
+-- rattle-hangul 명세: es-hangul core 의 나머지 (assemble, combineCharacter, combineVowels,
+-- canBe*, getJungseong, getJongseong, removeLastCharacter, josa).
+--
+-- 수는 유니코드 코드포인트(10진). 12593 = U+3131 'ㄱ', 12623 = U+314F 'ㅏ', 44032 = U+AC00 '가'.
+--
+-- es-hangul 2.4.0 과 다른 곳 (의도):
+--  1. es-hangul 이 throw 하는 입력은 None: assemble([]) · assemble([''])(빈 reduce),
+--     겹모음 낱자 뒤 받침 자음(assemble(['ㅘㄱ'])), combineCharacter 의 잘못된 자모.
+--  2. combineCharacter 에 겹모음 한 글자('ㅘ')를 중성으로 주면 es-hangul 은 번호 -1 로 계산해
+--     엉뚱한 글자를 낸다(ㄱ+ㅘ → U+ABE4). 여기선 바른 음절(과)을 낸다.
+--  3. removeLastCharacter 의 마지막 글자가 BMP 밖이면 es-hangul 은 UTF-16 반쪽만 지운다. 여기선 통째로.
+--
+-- 목표 정리 (아직 증명하지 않음):
+--  * 왕복: 완성형 음절만으로 된 s 에서 assemble s ≡ Some s.
+--    (disassemble 은 Lib 의 것이므로 assemble s 는 이미 "푼 뒤 조합"이다.)
+--  * 낱자가 섞이면 깨진다: assemble [ 12631, 12623 ](ㅗㅏ) ≡ Some [ 12632 ](ㅘ).
+--  * assemble s ≡ None ↔ (disassemble s ≡ [] ⊎ 겹모음 낱자 바로 뒤에 받침이 될 자음이 오는 자리가 있다).
+--  * remove_last_character 와 assemble: 음절 문자열 s ++ [ c ] 에서
+--    assemble (remove_last_character (s ++ [ c ])) 는 disassemble 의 마지막 홑자모를 뗀 것을 조합한 것과 같다.
+--  * josa 는 마지막 글자의 받침 유무(와/과는 반대, ㄹ 받침 + 으로 계열은 반대)로만 고른다:
+--    pick_for 가 last 에 대해 has_batchim · jong_index ≡ 8 · kind 에만 의존한다.
+--  * combine_character cho jung jong ≡ Some c 이면 disassemble [ c ] ≡ cho ++ jung' ++ jong' (각 홑자모 꼴).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_or
+from Rattle.hangul.specs.Syllable use
+    is_syllable, compose, cho_index, jung_index, jong_index, cho_table, jung_front, jung_back, jong_front,
+    jong_back, cons_front, cons_back, is_consonant, is_vowel, is_js_space, disassemble
+
+-- ── 표 ──────────────────────────────────────────────────────────────────
+
+-- 호환 자음 30개(ㄱ..ㅎ) → 초성 번호, 초성이 될 수 없으면 19
+abbrev pub cons_to_cho : List ℕ
+cons_to_cho = [ 0, 1, 19, 2, 19, 19, 3, 4, 5, 19, 19, 19, 19, 19, 19, 19, 6, 7, 8, 19, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 ]
+
+-- 호환 자음 30개 → 홑받침 종성 번호, 될 수 없으면 0 (ㄸ ㅃ ㅉ 와 겹자음 낱자)
+abbrev pub cons_to_jong : List ℕ
+cons_to_jong = [ 1, 2, 0, 4, 0, 0, 7, 0, 8, 0, 0, 0, 0, 0, 0, 0, 16, 17, 0, 0, 19, 20, 21, 22, 0, 23, 24, 25, 26, 27 ]
+
+-- 종성 번호 → 호환 자모 (겹받침은 겹자모 한 글자)
+abbrev pub jong_compat : List ℕ
+jong_compat = [ 0, 12593, 12594, 12595, 12596, 12597, 12598, 12599, 12601, 12602, 12603, 12604, 12605, 12606, 12607, 12608, 12609, 12610, 12612, 12613, 12614, 12615, 12616, 12618, 12619, 12620, 12621, 12622 ]
+
+-- 조사 14쌍, 꼴마다 4칸 (뒤쪽 0 은 빈칸). 쌍 k 의 앞 꼴은 8k, 뒤 꼴은 8k + 4.
+-- 이/가 을/를 은/는 으로/로 와/과 이나/나 이란/란 아/야 이랑/랑 이에요/예요 으로서/로서 으로써/로써 으로부터/로부터 이라/라
+abbrev pub josa_forms : List ℕ
+josa_forms = [
+  51060, 0, 0, 0, 44032, 0, 0, 0,
+  51012, 0, 0, 0, 47484, 0, 0, 0,
+  51008, 0, 0, 0, 45716, 0, 0, 0,
+  51004, 47196, 0, 0, 47196, 0, 0, 0,
+  50752, 0, 0, 0, 44284, 0, 0, 0,
+  51060, 45208, 0, 0, 45208, 0, 0, 0,
+  51060, 46976, 0, 0, 46976, 0, 0, 0,
+  50500, 0, 0, 0, 50556, 0, 0, 0,
+  51060, 46993, 0, 0, 46993, 0, 0, 0,
+  51060, 50640, 50836, 0, 50696, 50836, 0, 0,
+  51004, 47196, 49436, 0, 47196, 49436, 0, 0,
+  51004, 47196, 50024, 0, 47196, 50024, 0, 0,
+  51004, 47196, 48512, 53552, 47196, 48512, 53552, 0,
+  51060, 46972, 0, 0, 46972, 0, 0, 0 ]
+
+-- A..Z 를 읽은 소리의 마지막 음절 (이 비 씨 디 이 프 지 치 이 이 이 엘 엠 엔 오 피 큐 알 스 티 유 이 유 스 이 지)
+abbrev pub letter_last : List ℕ
+letter_last = [ 51060, 48708, 50472, 46356, 51060, 54532, 51648, 52824, 51060, 51060, 51060, 50648, 50656,
+  50644, 50724, 54588, 53328, 50508, 49828, 54000, 50976, 51060, 50976, 49828, 51060, 51648 ]
+
+-- ── 작은 도구 ────────────────────────────────────────────────────────
+
+abbrev pub is_jamo : ℕ → Bool
+is_jamo c = leb 12593 c && leb c 12643
+
+abbrev pub jong_of : ℕ → ℕ
+jong_of c = cond (is_consonant c) (get_or cons_to_jong (c - 12593) 0) 0
+
+-- 홑모음 번호 둘 → 겹모음 번호, 없으면 21. ㅗ(8)+ㅏ ㅐ ㅣ, ㅜ(13)+ㅓ ㅔ ㅣ, ㅡ(18)+ㅣ
+abbrev pub vowel_pair : ℕ → ℕ → ℕ
+vowel_pair a b =
+  cond (eqb a 8) (cond (eqb b 0) 9 (cond (eqb b 1) 10 (cond (eqb b 20) 11 21)))
+    (cond (eqb a 13) (cond (eqb b 4) 14 (cond (eqb b 5) 15 (cond (eqb b 20) 16 21)))
+      (cond (eqb a 18 && eqb b 20) 19 21))
+
+-- 홑받침 번호 둘 → 겹받침 번호, 없으면 0. ㄳ ㄵ ㄶ ㄺ ㄻ ㄼ ㄽ ㄾ ㄿ ㅀ ㅄ
+abbrev pub jong_pair : ℕ → ℕ → ℕ
+jong_pair a b =
+  cond (eqb a 1 && eqb b 19) 3
+    (cond (eqb a 4) (cond (eqb b 22) 5 (cond (eqb b 27) 6 0))
+      (cond (eqb a 8)
+        (cond (eqb b 1) 9 (cond (eqb b 16) 10 (cond (eqb b 17) 11 (cond (eqb b 19) 12
+          (cond (eqb b 25) 13 (cond (eqb b 26) 14 (cond (eqb b 27) 15 0)))))))
+        (cond (eqb a 17 && eqb b 19) 18 0)))
+
+abbrev pub last_of : List ℕ → ℕ
+last_of xs = get_or xs (length xs - 1) 0
+
+abbrev pub init_of : List ℕ → List ℕ
+init_of xs = take (length xs - 1) xs
+
+abbrev pub nonzero : List ℕ → List ℕ
+nonzero [] = []
+nonzero (c ∷ rest) = cond (eqb c 0) [] [ c ] ++ nonzero rest
+
+-- ── canBe* ────────────────────────────────────────────────────────────
+
+abbrev pub can_be_choseong : List ℕ → Bool
+can_be_choseong [] = false
+can_be_choseong (c ∷ []) = is_consonant c && not (eqb (get_or cons_to_cho (c - 12593) 19) 19)
+can_be_choseong (_ ∷ _ ∷ _) = false
+
+abbrev pub can_be_jungseong : List ℕ → Bool
+can_be_jungseong [] = false
+can_be_jungseong (c ∷ []) = is_vowel c
+can_be_jungseong (a ∷ b ∷ []) = is_vowel a && (is_vowel b && not (eqb (vowel_pair (a - 12623) (b - 12623)) 21))
+can_be_jungseong (_ ∷ _ ∷ _ ∷ _) = false
+
+abbrev pub can_be_jongseong : List ℕ → Bool
+can_be_jongseong [] = true
+can_be_jongseong (c ∷ []) = not (eqb (jong_of c) 0)
+can_be_jongseong (a ∷ b ∷ []) = not (eqb (jong_pair (jong_of a) (jong_of b)) 0)
+can_be_jongseong (_ ∷ _ ∷ _ ∷ _) = false
+
+-- ── combineCharacter · combineVowels ─────────────────────────────────
+
+abbrev pub jung_part : List ℕ → ℕ
+jung_part [] = 0
+jung_part (a ∷ []) = a - 12623
+jung_part (a ∷ b ∷ _) = vowel_pair (a - 12623) (b - 12623)
+
+abbrev pub jong_part : List ℕ → ℕ
+jong_part [] = 0
+jong_part (a ∷ []) = jong_of a
+jong_part (a ∷ b ∷ _) = jong_pair (jong_of a) (jong_of b)
+
+abbrev pub combine_character : List ℕ → List ℕ → List ℕ → Option ℕ
+combine_character cho jung jong =
+  cond (can_be_choseong cho && (can_be_jungseong jung && can_be_jongseong jong))
+    (Some (compose (get_or cons_to_cho (get_or cho 0 0 - 12593) 19) (jung_part jung) (jong_part jong)))
+    None
+
+abbrev pub join_vowels : List ℕ → List ℕ
+join_vowels [] = []
+join_vowels (x ∷ []) = [ x ]
+join_vowels (x ∷ y ∷ []) =
+  cond (is_vowel x && (is_vowel y && not (eqb (vowel_pair (x - 12623) (y - 12623)) 21)))
+    [ 12623 + vowel_pair (x - 12623) (y - 12623) ]
+    [ x, y ]
+join_vowels (x ∷ y ∷ z ∷ rest) = x ∷ y ∷ z ∷ rest
+
+abbrev pub combine_vowels : List ℕ → List ℕ → List ℕ
+combine_vowels a b = join_vowels (a ++ b)
+
+-- ── assemble ──────────────────────────────────────────────────────────
+
+-- (글자 수, 첫째, 둘째) 를 결과로. 0 은 실패.
+abbrev pub encode : ℕ → ℕ → ℕ → Option (List ℕ)
+encode n a b = cond (eqb n 0) None (cond (eqb n 1) (Some [ a ]) (Some [ a, b ]))
+
+abbrev pub encode1 : ℕ → ℕ → List ℕ
+encode1 n a = cond (eqb n 0) [] [ a ]
+
+-- 받침 t 의 마지막 홑자모, 그것을 뗀 나머지 받침 번호
+abbrev pub jong_last : ℕ → ℕ
+jong_last t = cond (eqb (get_or jong_back t 0) 0) (get_or jong_front t 0) (get_or jong_back t 0)
+
+abbrev pub jong_rest : ℕ → ℕ
+jong_rest t = cond (eqb (get_or jong_back t 0) 0) 0 (jong_of (get_or jong_front t 0))
+
+-- 음절 s 뒤에 자모 j
+abbrev pub syllable_step : ℕ → ℕ → Option (List ℕ)
+syllable_step s j =
+  cond (not (eqb (jong_index s) 0))
+    (cond (is_vowel j)
+      -- 연음: 깎 + ㅏ → 까까, 닭 + ㅣ → 달기
+      (Some [ compose (cho_index s) (jung_index s) (jong_rest (jong_index s)),
+              compose (get_or cons_to_cho (jong_last (jong_index s) - 12593) 19) (j - 12623) 0 ])
+      -- 홑받침 + 자음 → 겹받침: 갑 + ㅅ → 값
+      (cond (eqb (get_or jong_back (jong_index s) 0) 0 && not (eqb (jong_pair (jong_index s) (jong_of j)) 0))
+        (Some [ compose (cho_index s) (jung_index s) (jong_pair (jong_index s) (jong_of j)) ])
+        (Some [ s, j ])))
+    (cond (is_vowel j)
+      -- 고 + ㅏ → 과
+      (cond (not (eqb (vowel_pair (jung_index s) (j - 12623)) 21))
+        (Some [ compose (cho_index s) (vowel_pair (jung_index s) (j - 12623)) 0 ])
+        (Some [ s, j ]))
+      -- 가 + ㅇ → 강
+      (cond (not (eqb (jong_of j) 0))
+        (Some [ compose (cho_index s) (jung_index s) (jong_of j) ])
+        (Some [ s, j ])))
+
+-- 모음 낱자 s 뒤에 자모 j. 겹모음 낱자 뒤 받침 자음은 실패 (es-hangul throw).
+abbrev pub vowel_step : ℕ → ℕ → Option (List ℕ)
+vowel_step s j =
+  cond (not (eqb (get_or jung_back (s - 12623) 0) 0))
+    (cond (not (eqb (jong_of j) 0)) None (Some [ s, j ]))
+    (cond (is_vowel j && not (eqb (vowel_pair (s - 12623) (j - 12623)) 21))
+      (Some [ 12623 + vowel_pair (s - 12623) (j - 12623) ])
+      (Some [ s, j ]))
+
+-- 자음 낱자 s 뒤에 자모 j
+abbrev pub consonant_step : ℕ → ℕ → Option (List ℕ)
+consonant_step s j =
+  cond (is_vowel j)
+    (cond (eqb (get_or cons_back (s - 12593) 0) 0)
+      (Some [ compose (get_or cons_to_cho (s - 12593) 19) (j - 12623) 0 ])
+      (Some [ get_or cons_front (s - 12593) 0,
+              compose (get_or cons_to_cho (get_or cons_back (s - 12593) 0 - 12593) 19) (j - 12623) 0 ]))
+    (Some [ s, j ])
+
+-- es-hangul binaryAssembleCharacters
+abbrev pub pair_step : ℕ → ℕ → Option (List ℕ)
+pair_step s j = cond (is_syllable s) (syllable_step s j) (cond (is_vowel s) (vowel_step s j) (consonant_step s j))
+
+abbrev pub joinable : ℕ → ℕ → Bool
+joinable last j = (is_syllable last || is_jamo last) && is_jamo j
+
+abbrev pub after : List ℕ → Option (List ℕ) → Option (List ℕ)
+after _ None = None
+after p (Some xs) = Some (p ++ xs)
+
+-- es-hangul binaryAssemble: 누적 문자열의 마지막 글자와 다음 자모를 조합
+abbrev pub bin : List ℕ → ℕ → Option (List ℕ)
+bin acc j = cond (joinable (last_of acc) j) (after (init_of acc) (pair_step (last_of acc) j)) (Some (acc ++ [ j ]))
+
+-- es-hangul 의 reduce
+abbrev pub fold : Option (List ℕ) → List ℕ → Option (List ℕ)
+fold None _ = None
+fold (Some acc) [] = Some acc
+fold (Some acc) (j ∷ rest) = fold (bin acc j) rest
+
+abbrev pub assemble_parts : List ℕ → Option (List ℕ)
+assemble_parts [] = None
+assemble_parts (c ∷ rest) = fold (Some [ c ]) rest
+
+abbrev pub assemble : List ℕ → Option (List ℕ)
+assemble text = assemble_parts (disassemble text)
+
+-- ── removeLastCharacter ──────────────────────────────────────────────
+
+-- 글자 하나에서 마지막 홑자모를 뗀 것 (0 또는 1글자)
+abbrev pub shorten : ℕ → List ℕ
+shorten c =
+  cond (is_syllable c)
+    (cond (not (eqb (jong_index c) 0))
+      [ compose (cho_index c) (jung_index c) (jong_rest (jong_index c)) ]
+      (cond (not (eqb (get_or jung_back (jung_index c) 0) 0))
+        [ compose (cho_index c) (get_or jung_front (jung_index c) 0 - 12623) 0 ]
+        [ get_or cho_table (cho_index c) 0 ]))
+    (cond (is_consonant c)
+      (cond (eqb (get_or cons_back (c - 12593) 0) 0) [] [ get_or cons_front (c - 12593) 0 ])
+      (cond (is_vowel c && not (eqb (get_or jung_back (c - 12623) 0) 0)) [ get_or jung_front (c - 12623) 0 ] []))
+
+abbrev pub remove_last_character : List ℕ → List ℕ
+remove_last_character [] = []
+remove_last_character (c ∷ rest) = init_of (c ∷ rest) ++ shorten (last_of (c ∷ rest))
+
+-- ── getJungseong · getJongseong ──────────────────────────────────────
+-- 4449..4469 = U+1161..U+1175 (NFD 중성), 4520..4546 = U+11A8..U+11C2 (NFD 종성).
+-- 8192·8193 은 NFD 정규화로 8194·8195 가 된다.
+
+abbrev pub jungseong_of : ℕ → List ℕ
+jungseong_of c =
+  cond (is_syllable c) [ 12623 + jung_index c ]
+    (cond (leb 4449 c && leb c 4469) [ 12623 + (c - 4449) ]
+      (cond (eqb c 8192 || eqb c 8193) [ c + 2 ]
+        (cond (is_vowel c || is_js_space c) [ c ] [])))
+
+abbrev pub jungseongs : List ℕ → List ℕ
+jungseongs [] = []
+jungseongs (c ∷ rest) = jungseong_of c ++ jungseongs rest
+
+abbrev pub jongseong_of : ℕ → List ℕ
+jongseong_of c =
+  cond (is_syllable c) (cond (eqb (jong_index c) 0) [] [ get_or jong_compat (jong_index c) 0 ])
+    (cond (leb 4520 c && leb c 4546) [ get_or jong_compat (c - 4520 + 1) 0 ]
+      (cond (eqb c 8192 || eqb c 8193) [ c + 2 ]
+        (cond (is_js_space c) [ c ] [])))
+
+abbrev pub jongseongs : List ℕ → List ℕ
+jongseongs [] = []
+jongseongs (c ∷ rest) = jongseong_of c ++ jongseongs rest
+
+-- ── josa ──────────────────────────────────────────────────────────────
+
+-- 조사 쌍 kind 의 which 꼴 (0 앞, 1 뒤)
+-- 0 이 아니면 [x], 0 이면 []
+abbrev pub nz1 : ℕ → List ℕ
+nz1 x = cond (eqb x 0) [] [ x ]
+
+-- t 의 b 번째부터 k 칸 중 0 이 아닌 것. nonzero (take k (drop b t)) 와 같다.
+abbrev pub nz_range : List ℕ → ℕ → ℕ → List ℕ
+nz_range t b zero = []
+nz_range t b (suc k) = nz_range t b k ++ nz1 (get_or t (b + k) 0)
+
+abbrev pub form : ℕ → ℕ → List ℕ
+form kind which = nz_range josa_forms (kind * 8 + which * 4) 4
+
+abbrev pub has_final : ℕ → Bool
+has_final last = is_syllable last && not (eqb ((last - 44032) % 28) 0)
+
+abbrev pub is_ro : ℕ → Bool
+is_ro kind = eqb kind 3 || (eqb kind 10 || (eqb kind 11 || eqb kind 12))
+
+-- 와/과 는 반대로, ㄹ 받침 뒤 으로 계열도 반대로 (물로, 칼로써)
+abbrev pub flips : ℕ → ℕ → Bool
+flips last kind = eqb kind 4 || ((has_final last && eqb ((last - 44032) % 28) 8) && is_ro kind)
+
+-- 받침 유무와 뒤집기가 다르면 앞 꼴(0)
+abbrev pub pick_for : ℕ → ℕ → ℕ
+pick_for last kind = cond (cond (has_final last) (not (flips last kind)) (flips last kind)) 0 1
+
+abbrev pub pick_index : List ℕ → ℕ → ℕ
+pick_index [] _ = 0
+pick_index (c ∷ rest) kind = pick_for (last_of (c ∷ rest)) kind
+
+abbrev pub caps : List ℕ → Bool
+caps [] = true
+caps (c ∷ rest) = (leb 65 c && leb c 90) && caps rest
+
+abbrev pub all_capitals : List ℕ → Bool
+all_capitals [] = false
+all_capitals (c ∷ rest) = caps (c ∷ rest)
+
+abbrev pub josa : List ℕ → ℕ → List ℕ
+josa [] _ = []
+josa (c ∷ rest) kind =
+  (c ∷ rest) ++ form kind
+    (cond (all_capitals (c ∷ rest))
+      (pick_for (get_or letter_last (last_of (c ∷ rest) - 65) 0) kind)
+      (pick_index (c ∷ rest) kind))

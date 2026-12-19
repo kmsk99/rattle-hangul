@@ -1,0 +1,533 @@
+-- es-hangul `pronunciation` (v2.4.0) 의 명세: standardizePronunciation 과 romanize.
+--
+-- 이 명세는 es-hangul 의 규칙 파이프라인을 그대로 옮긴 것이다. "표준 발음법이 옳다"를 말하지
+-- 않고, "es-hangul 과 같은 순서·같은 조건으로 같은 일을 한다"를 말한다. 표는 코드의 상수
+-- (`hangul/src/pronunciation.rt`) 를 10진 목록으로 옮겨 적었고, proofs/Lib.antt 가 둘이 같음을
+-- refl 로 보인다.
+--
+-- 자모 칸(slot): 0 은 빈 문자열, 자모 하나는 그 코드포인트, 두 자모는 앞 * 65536 + 뒤,
+-- 1 (UNDEF) 은 자바스크립트 undefined. 아래 수는 한글 호환 자모(10진)다:
+-- ㄱ 12593 ㄲ 12594 ㄴ 12596 ㄷ 12599 ㄹ 12601 ㅁ 12609 ㅂ 12610 ㅅ 12613 ㅆ 12614 ㅇ 12615
+-- ㅈ 12616 ㅊ 12618 ㅌ 12620 ㅎ 12622 ㅣ 12643. 공백 32.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_or
+from Rattle.hangul.specs.Syllable use cho_table as CHOSEONG
+
+-- ── 코드의 표 (hangul/src/pronunciation.rt 의 상수를 10진으로 옮김, proofs 에서 refl 로 같음을 보인다) ──
+
+abbrev pub UNDEF : ℕ
+UNDEF = 1
+
+abbrev pub JONG_SLOT : List ℕ
+JONG_SLOT = [ 0, 12593, 12594, 825307461, 12596, 825504072, 825504078, 12599, 12601, 825831729, 825831745, 825831746, 825831749, 825831756, 825831757, 825831758, 12609, 12610, 826421573, 12613, 12614, 12615, 12616, 12618, 12619, 12620, 12621, 12622 ]
+
+abbrev pub JUNG_SLOT : List ℕ
+JUNG_SLOT = [ 12623, 12624, 12625, 12626, 12627, 12628, 12629, 12630, 12631, 827797839, 827797840, 827797859, 12635, 12636, 828125523, 828125524, 828125539, 12640, 12641, 828453219, 12643 ]
+
+abbrev pub TENSE_KEYS : List ℕ
+TENSE_KEYS = [ 12593, 12599, 12610, 12613, 12616 ]
+
+abbrev pub TENSE_VALUES : List ℕ
+TENSE_VALUES = [ 12594, 12600, 12611, 12614, 12617 ]
+
+abbrev pub TENSE_JONG : List ℕ
+TENSE_JONG = [ 12593, 12594, 12619, 825307461, 825831729, 12599, 12613, 12614, 12616, 12618, 12620, 12610, 12621, 825831746, 825831757, 826421573 ]
+
+abbrev pub STEM_JONG : List ℕ
+STEM_JONG = [ 12596, 825504072, 12609, 825831745, 825831746, 825831756 ]
+
+abbrev pub SIMPLIFY_KEYS : List ℕ
+SIMPLIFY_KEYS = [ 825831745, 825307461, 825831729, 825831746, 825831749, 826421573, 825504072, 825504078, 825831756, 825831757, 825831758 ]
+
+abbrev pub SIMPLIFY_VALUES : List ℕ
+SIMPLIFY_VALUES = [ 12609, 12593, 12593, 12601, 12601, 12610, 12596, 12596, 12601, 12601, 12601 ]
+
+abbrev pub SPECIAL_NAME_FRONT : List ℕ
+SPECIAL_NAME_FRONT = [ 46356, 51648, 52824, 53412, 54000, 54588, 55176 ]
+
+abbrev pub SPECIAL_NAME_BACK : List ℕ
+SPECIAL_NAME_BACK = [ 44543, 51026, 51027, 51028, 51029, 51030, 51031 ]
+
+abbrev pub NAME_FRONT : List ℕ
+NAME_FRONT = [ 44592, 45768, 47532, 48120, 48708, 49884, 51060 ]
+
+abbrev pub NAME_BACK : List ℕ
+NAME_BACK = [ 50669, 51008, 51012, 51020, 51021, 50743, 51025 ]
+
+abbrev pub SPECIAL_SOUND_KEYS : List ℕ
+SPECIAL_SOUND_KEYS = [ 12599, 12616, 12618, 12620, 12622, 12619, 12621 ]
+
+abbrev pub SPECIAL_SOUND_VALUES : List ℕ
+SPECIAL_SOUND_VALUES = [ 12613, 12613, 12613, 12613, 12613, 12593, 12610 ]
+
+abbrev pub PALATAL_KEYS : List ℕ
+PALATAL_KEYS = [ 12599, 12620, 825831756 ]
+
+abbrev pub PALATAL_VALUES : List ℕ
+PALATAL_VALUES = [ 12616, 12618, 12618 ]
+
+abbrev pub NL_VOWELS : List ℕ
+NL_VOWELS = [ 12623, 12624, 12627, 12628, 12631, 12636, 12639 ]
+
+abbrev pub NL_NEXT_VOWELS : List ℕ
+NL_NEXT_VOWELS = [ 12625, 12629, 12635, 12640, 12643, 12626, 12630 ]
+
+abbrev pub NL_TO_N : List ℕ
+NL_TO_N = [ 12593, 12596, 12599, 12609, 12610, 12615 ]
+
+abbrev pub ASSIM_TO_N : List ℕ
+ASSIM_TO_N = [ 12609, 12615, 12593, 12610 ]
+
+abbrev pub NASAL_TO_NG : List ℕ
+NASAL_TO_NG = [ 12593, 12594, 12619, 825307461, 825831729 ]
+
+abbrev pub NASAL_TO_N : List ℕ
+NASAL_TO_N = [ 12599, 12613, 12614, 12616, 12618, 12620, 12622 ]
+
+abbrev pub NASAL_TO_M : List ℕ
+NASAL_TO_M = [ 12610, 12621, 825831746, 825831757, 826421573 ]
+
+abbrev pub H_JONG : List ℕ
+H_JONG = [ 12622, 825504078, 825831758 ]
+
+abbrev pub H_JONG_SOUND_KEYS : List ℕ
+H_JONG_SOUND_KEYS = [ 12593, 12599, 12616, 12613 ]
+
+abbrev pub H_JONG_SOUND_VALUES : List ℕ
+H_JONG_SOUND_VALUES = [ 12619, 12620, 12618, 12614 ]
+
+abbrev pub H_FIRST_KEYS : List ℕ
+H_FIRST_KEYS = [ 12593, 825831729, 12599, 12610, 825831746, 12616, 825504072 ]
+
+abbrev pub H_FIRST_VALUES : List ℕ
+H_FIRST_VALUES = [ 12619, 12619, 12620, 12621, 12621, 12618, 12618 ]
+
+abbrev pub H_FIRST_D : List ℕ
+H_FIRST_D = [ 12613, 12614, 12618, 12620 ]
+
+abbrev pub REPRESENT_KEYS : List ℕ
+REPRESENT_KEYS = [ 12594, 12619, 825307461, 825831729, 12613, 12614, 12616, 12618, 12620, 12621, 826421573, 825831757, 825504072, 825831746, 825831749, 825831756, 825831745 ]
+
+abbrev pub REPRESENT_VALUES : List ℕ
+REPRESENT_VALUES = [ 12593, 12593, 12593, 12593, 12599, 12599, 12599, 12599, 12599, 12610, 12610, 12610, 12596, 12601, 12601, 12601, 12609 ]
+
+abbrev pub EXCEPTION_START : List ℕ
+EXCEPTION_START = [ 0, 3, 5, 8, 12, 14, 16 ]
+
+abbrev pub EXCEPTION_FROM : List ℕ
+EXCEPTION_FROM = [ 48288, 44079, 51079, 44667, 51086, 45208, 47943, 51086, 46020, 47532, 44667, 50676, 46263, 50999, 51204, 50669 ]
+
+abbrev pub EXCEPTION_TO : List ℕ
+EXCEPTION_TO = [ 48288, 44064, 45775, 44652, 45785, 45208, 47928, 45785, 46020, 47532, 44652, 45384, 46248, 45691, 51200, 45377 ]
+
+abbrev pub ROMAN_CHO_1 : List ℕ
+ROMAN_CHO_1 = [ 103, 107, 110, 100, 116, 114, 109, 98, 112, 115, 115, 0, 106, 106, 99, 107, 116, 112, 104 ]
+
+abbrev pub ROMAN_CHO_2 : List ℕ
+ROMAN_CHO_2 = [ 0, 107, 0, 0, 116, 0, 0, 0, 112, 0, 115, 0, 0, 106, 104, 0, 0, 0, 0 ]
+
+abbrev pub ROMAN_JUNG_1 : List ℕ
+ROMAN_JUNG_1 = [ 97, 97, 121, 121, 101, 101, 121, 121, 111, 119, 119, 111, 121, 117, 119, 119, 119, 121, 101, 117, 105 ]
+
+abbrev pub ROMAN_JUNG_2 : List ℕ
+ROMAN_JUNG_2 = [ 0, 101, 97, 97, 111, 0, 101, 101, 0, 97, 97, 101, 111, 0, 111, 101, 105, 117, 117, 105, 0 ]
+
+abbrev pub ROMAN_JUNG_3 : List ℕ
+ROMAN_JUNG_3 = [ 0, 0, 0, 101, 0, 0, 111, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+abbrev pub ROMAN_JONG_DEFINED : List ℕ
+ROMAN_JONG_DEFINED = [ 1, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0 ]
+
+abbrev pub ROMAN_JONG_1 : List ℕ
+ROMAN_JONG_1 = [ 0, 107, 0, 0, 110, 0, 0, 116, 108, 0, 0, 0, 0, 0, 0, 0, 109, 112, 0, 0, 0, 110, 0, 0, 0, 0, 0, 0 ]
+
+abbrev pub ROMAN_JONG_2 : List ℕ
+ROMAN_JONG_2 = [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 103, 0, 0, 0, 0, 0, 0 ]
+
+abbrev pub UNDEFINED_TEXT : List ℕ
+UNDEFINED_TEXT = [ 117, 110, 100, 101, 102, 105, 110, 101, 100 ]
+
+-- ── 두 자모 칸 ────────────────────────────────────────────────────────
+
+abbrev pub two : ℕ → ℕ → ℕ
+two front back = front * 65536 + back
+
+-- ㄹㅌ, ㄹㅎ, ㄴㅎ
+abbrev pub RT : ℕ
+RT = two 12601 12620
+
+abbrev pub RH : ℕ
+RH = two 12601 12622
+
+abbrev pub NH : ℕ
+NH = two 12596 12622
+
+-- ── 도우미 ────────────────────────────────────────────────────────────
+
+-- es-hangul arrayIncludes
+abbrev pub member : ℕ → List ℕ → Bool
+member _ [] = false
+member x (y ∷ rest) = eqb y x || member x rest
+
+-- es-hangul obj[x] (hasProperty 확인 뒤)
+abbrev pub lookup : ℕ → List ℕ → List ℕ → Option ℕ
+lookup _ [] _ = None
+lookup _ (_ ∷ _) [] = None
+lookup x (k ∷ ks) (v ∷ vs) = cond (eqb k x) (Some v) (lookup x ks vs)
+
+abbrev pub or_default : Option ℕ → ℕ → ℕ
+or_default None d = d
+or_default (Some x) _ = x
+
+abbrev pub next_index : Option ℕ → Option ℕ
+next_index None = None
+next_index (Some i) = Some (suc i)
+
+-- 처음 나오는 자리
+abbrev pub index_of : ℕ → List ℕ → Option ℕ
+index_of _ [] = None
+index_of x (y ∷ rest) = cond (eqb y x) (Some 0) (next_index (index_of x rest))
+
+-- 찾은 자리가 있으면 n 보다 작다
+abbrev pub opt_below : Option ℕ → ℕ → Bool
+opt_below None _ = true
+opt_below (Some i) n = ltb i n
+
+abbrev pub slot_len : ℕ → ℕ
+slot_len s = cond (eqb s 0) 0 (cond (leb 65536 s) 2 1)
+
+abbrev pub slot_front : ℕ → ℕ
+slot_front s = cond (leb 65536 s) (s / 65536) s
+
+abbrev pub slot_back : ℕ → ℕ
+slot_back s = cond (leb 65536 s) (s % 65536) 0
+
+-- es-hangul replace받침ㅎ: 첫 'ㅎ' 하나를 지운다
+abbrev pub remove_h : ℕ → ℕ
+remove_h s =
+  cond (leb 65536 s)
+    (cond (eqb (s / 65536) 12622) (s % 65536) (cond (eqb (s % 65536) 12622) (s / 65536) s))
+    (cond (eqb s 12622) 0 s)
+
+-- 음절 공식
+abbrev pub is_syllable : ℕ → Bool
+is_syllable c = leb 44032 c && leb c 55203
+
+abbrev pub cho_of : ℕ → ℕ
+cho_of c = (c - 44032) / 588
+
+abbrev pub jung_of : ℕ → ℕ
+jung_of c = (c - 44032) % 588 / 28
+
+abbrev pub jong_of : ℕ → ℕ
+jong_of c = (c - 44032) % 28
+
+abbrev pub compose3 : Option ℕ → Option ℕ → Option ℕ → Option ℕ
+compose3 None _ _ = None
+compose3 (Some _) None _ = None
+compose3 (Some _) (Some _) None = None
+compose3 (Some l) (Some v) (Some t) = Some (44032 + (l * 21 + v) * 28 + t)
+
+-- es-hangul combineCharacter. 조합할 수 없으면 (es-hangul 은 예외) None.
+abbrev pub combine : ℕ → ℕ → ℕ → Option ℕ
+combine cho jung jong = compose3 (index_of cho CHOSEONG) (index_of jung JUNG_SLOT) (index_of jong JONG_SLOT)
+
+-- ── 규칙. 짝은 (현재 종성, 다음 초성) ─────────────────────────────────
+
+-- 경음화 (제23·24·25항)
+abbrev pub tense_pick : Option ℕ → ℕ → ℕ → ℕ → ℕ
+tense_pick None _ c _ = c
+tense_pick (Some tense) j c nt =
+  cond (member nt SIMPLIFY_KEYS) c
+    (cond (member j TENSE_JONG || (member j STEM_JONG && not (eqb c 12610))) tense c)
+
+abbrev pub hard_conversion : ℕ → ℕ → ℕ → ℕ
+hard_conversion j c nt = tense_pick (lookup c TENSE_KEYS TENSE_VALUES) j c nt
+
+-- 제16항. kind: 0 해당 없음, 1 특별한_한글_자모, 2 한글_자모
+abbrev pub rule_16 : ℕ → ℕ → ℕ → ℕ × ℕ
+rule_16 j c kind =
+  cond (eqb j 0 || not (eqb c 12615)) (j, c)
+    (cond (eqb kind 1) (0, or_default (lookup j SPECIAL_SOUND_KEYS SPECIAL_SOUND_VALUES) UNDEF)
+      (cond (eqb kind 2) (cond (not (eqb j 12615)) (0, j) (j, j)) (j, c)))
+
+-- 제17항 (구개음화)
+abbrev pub palatal : Option ℕ → ℕ → ℕ → ℕ × ℕ
+palatal None j c = (j, c)
+palatal (Some x) j _ = (cond (eqb j RT) 12601 0, x)
+
+abbrev pub rule_17_h : ℕ × ℕ → ℕ × ℕ
+rule_17_h p = cond (eqb p.1 12622 && eqb p.0 12599) (0, 12618) p
+
+abbrev pub rule_17 : ℕ → ℕ → ℕ → ℕ × ℕ
+rule_17 j c nv =
+  cond (not (eqb nv 12643)) (j, c)
+    (rule_17_h (cond (eqb c 12615) (palatal (lookup j PALATAL_KEYS PALATAL_VALUES) j c) (j, c)))
+
+-- 제19항
+abbrev pub rule_19 : ℕ → ℕ → ℕ
+rule_19 j c = cond (member j ASSIM_TO_N && eqb c 12601) 12596 c
+
+-- 'ㄴ, ㄹ' 이 덧나는 동화작용
+abbrev pub nl_soft : ℕ → ℕ → ℕ × ℕ
+nl_soft j c =
+  let j1 = cond (member j NL_TO_N) (cond (eqb j 12593) 12615 j) j in
+  let c1 = cond (member j NL_TO_N) 12596 c in
+  (j1, cond (eqb j1 12601) 12601 c1)
+
+abbrev pub nl_hard : Option ℕ → ℕ → ℕ → ℕ × ℕ
+nl_hard None j _ = (j, j)
+nl_hard (Some x) _ c = (x, c)
+
+abbrev pub rule_nl : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ × ℕ
+rule_nl cv j c nv nt =
+  let applies = not (eqb j 0) && (eqb c 12615 && member nv NL_NEXT_VOWELS) in
+  let is_i = eqb c 12615 && (eqb nv 12643 && (eqb nt 0 && not (member j SIMPLIFY_KEYS))) in
+  cond (not applies || is_i) (j, c)
+    (cond (member cv NL_VOWELS) (nl_soft j c) (nl_hard (lookup j SIMPLIFY_KEYS SIMPLIFY_VALUES) j c))
+
+-- 제18항 (비음화)
+abbrev pub rule_18 : ℕ → ℕ → ℕ
+rule_18 j c =
+  cond (eqb j 0 || not (eqb c 12596 || eqb c 12609)) j
+    (let a = cond (member j NASAL_TO_NG) 12615 j in
+     let b = cond (member a NASAL_TO_N) 12596 a in
+     cond (member b NASAL_TO_M) 12609 b)
+
+-- 제20항 (유음화)
+abbrev pub rule_20 : ℕ → ℕ → ℕ × ℕ
+rule_20 j c =
+  let j1 = cond (eqb j 12596 && eqb c 12601) 12601 j in
+  (j1, cond (eqb c 12596 && (eqb j1 12601 || (eqb j1 RH || eqb j1 RT))) 12601 c)
+
+-- 제12항 (받침 ㅎ)
+abbrev pub h_sound : Option ℕ → ℕ → ℕ → ℕ × ℕ
+h_sound None j c = (j, c)
+h_sound (Some x) j _ = (remove_h j, x)
+
+abbrev pub h_next : ℕ → ℕ → ℕ × ℕ
+h_next j c =
+  let p = h_sound (lookup c H_JONG_SOUND_KEYS H_JONG_SOUND_VALUES) j c in
+  let j2 = cond (eqb p.1 12596 && (eqb p.0 NH || eqb p.0 RH)) (remove_h p.0) p.0 in
+  (cond (eqb p.1 12615) (cond (eqb j2 NH || eqb j2 RH) (remove_h j2) 0) (remove_h j2), p.1)
+
+abbrev pub h_first : Option ℕ → ℕ → ℕ → ℕ × ℕ
+h_first (Some x) j _ = (cond (eqb (slot_len j) 1) 0 (slot_front j), x)
+h_first None j c = cond (member j H_FIRST_D) (0, 12620) (j, c)
+
+abbrev pub rule_12 : ℕ → Bool → ℕ → ℕ × ℕ
+rule_12 j has_next c =
+  cond (eqb j 0) (j, c)
+    (let p = cond (member j H_JONG) (cond has_next (h_next j c) (remove_h j, c)) (j, c) in
+     cond (has_next && eqb p.1 12622) (h_first (lookup p.0 H_FIRST_KEYS H_FIRST_VALUES) p.0 p.1) p)
+
+-- 제13·14항 (연음)
+abbrev pub link_single : ℕ → ℕ → ℕ × ℕ
+link_single j c =
+  cond (not (eqb j 12615) && (not (eqb j 0)
+        && (eqb (slot_len j) 1 || (eqb (slot_len j) 2 && eqb (slot_front j) (slot_back j)))))
+    (0, j) (j, c)
+
+abbrev pub link_double : ℕ × ℕ → ℕ × ℕ
+link_double p =
+  cond (eqb (slot_len p.0) 2 && not (eqb (slot_front p.0) (slot_back p.0)))
+    (slot_front p.0, cond (eqb (slot_back p.0) 12613) 12614 (slot_back p.0)) p
+
+abbrev pub rule_13_14 : ℕ → ℕ → ℕ × ℕ
+rule_13_14 j c = cond (eqb j 0 || not (eqb c 12615)) (j, c) (link_double (link_single j c))
+
+-- 제9·10·11항 (받침 대표음)
+abbrev pub rule_9_11 : ℕ → Bool → ℕ → ℕ
+rule_9_11 j has_next c =
+  cond (eqb j 0 || (has_next && eqb c 12615)) j (or_default (lookup j REPRESENT_KEYS REPRESENT_VALUES) j)
+
+-- es-hangul applyRules
+abbrev pub middle : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ × ℕ
+middle kind cv j c nv nt =
+  let a = rule_16 j c kind in
+  let b = rule_17 a.0 a.1 nv in
+  let c19 = rule_19 b.0 b.1 in
+  let d = rule_nl cv b.0 c19 nv nt in
+  rule_20 (rule_18 d.0 d.1) d.1
+
+abbrev pub step : Bool → ℕ → ℕ → ℕ → Bool → ℕ → ℕ → ℕ → ℕ × ℕ
+step hard kind cv j has_next c nv nt =
+  let c1 = cond (has_next && hard) (hard_conversion j c nt) c in
+  let m = cond has_next (middle kind cv j c1 nv nt) (j, c1) in
+  let p = rule_12 m.0 has_next m.1 in
+  let q = cond has_next (rule_13_14 p.0 p.1) p in
+  (rule_9_11 q.0 has_next q.1, q.1)
+
+-- ── 어절 ──────────────────────────────────────────────────────────────
+
+-- 자바스크립트 문자열의 UTF-16 단위
+abbrev pub utf16_units : List ℕ → List ℕ
+utf16_units [] = []
+utf16_units (c ∷ rest) =
+  cond (leb 65536 c) [ 55296 + (c - 65536) / 1024, 56320 + (c - 65536) % 1024 ] [ c ] ++ utf16_units rest
+
+-- 자바스크립트 phrase[k]. 없으면 0.
+abbrev pub utf16_unit_at : List ℕ → ℕ → ℕ
+utf16_unit_at phrase k = get_or (utf16_units phrase) k 0
+
+abbrev pub kind_at : ℕ → ℕ → ℕ → ℕ
+kind_at a b k =
+  cond (eqb (get_or SPECIAL_NAME_FRONT k 0) a && eqb (get_or SPECIAL_NAME_BACK k 0) b) 1
+    (cond (eqb (get_or NAME_FRONT k 0) a && eqb (get_or NAME_BACK k 0) b) 2 0)
+
+abbrev pub kind_scan : ℕ → ℕ → List ℕ → ℕ
+kind_scan _ _ [] = 0
+kind_scan a b (k ∷ ks) = cond (eqb (kind_at a b k) 0) (kind_scan a b ks) (kind_at a b k)
+
+-- 제16항이 보는 phrase[index - 1] + phrase[index]
+abbrev pub combined_kind : List ℕ → ℕ → ℕ
+combined_kind phrase index =
+  cond (eqb index 0) 0
+    (kind_scan (utf16_unit_at phrase (index - 1)) (utf16_unit_at phrase index) [ 0, 1, 2, 3, 4, 5, 6 ])
+
+-- 어절의 음절을 (초성, 중성, 종성) 칸으로
+abbrev pub syllables : List ℕ → List (ℕ × ℕ × ℕ)
+syllables [] = []
+syllables (c ∷ rest) =
+  cond (is_syllable c)
+    ((get_or CHOSEONG (cho_of c) 0, get_or JUNG_SLOT (jung_of c) 0, get_or JONG_SLOT (jong_of c) 0) ∷ syllables rest)
+    (syllables rest)
+
+-- 음절 번호 i 부터 규칙을 적용한다. 머리 음절의 초성은 앞 단계가 이미 바꿔 놓았다.
+abbrev pub process : Bool → List ℕ → ℕ → List (ℕ × ℕ × ℕ) → List (ℕ × ℕ × ℕ)
+process _ _ _ [] = []
+process hard phrase i (s ∷ []) = [ (s.0, s.1, (step hard 0 s.1 s.2 false 0 0 0).0) ]
+process hard phrase i (s ∷ (n ∷ rest)) =
+  let r = step hard (combined_kind phrase i) s.1 s.2 true n.0 n.1 n.2 in
+  (s.0, s.1, r.0) ∷ process hard phrase (suc i) ((r.1, n.1, n.2) ∷ rest)
+
+abbrev pub opt_cons : ℕ → Option (List ℕ) → Option (List ℕ)
+opt_cons _ None = None
+opt_cons c (Some rest) = Some (c ∷ rest)
+
+abbrev pub opt_cons2 : Option ℕ → Option (List ℕ) → Option (List ℕ)
+opt_cons2 None _ = None
+opt_cons2 (Some c) rest = opt_cons c rest
+
+-- 바뀐 음절을 원래 자리에 다시 끼운다
+abbrev pub reassemble : List ℕ → List (ℕ × ℕ × ℕ) → Option (List ℕ)
+reassemble [] _ = Some []
+reassemble (c ∷ rest) [] = cond (is_syllable c) None (opt_cons c (reassemble rest []))
+reassemble (c ∷ rest) (s ∷ ss) =
+  cond (is_syllable c) (opt_cons2 (combine s.0 s.1 s.2) (reassemble rest ss)) (opt_cons c (reassemble rest (s ∷ ss)))
+
+-- 어절 하나의 표준 발음 (es-hangul transformHangulPhrase). 조합할 수 없으면 None.
+abbrev pub phrase_out : Bool → List ℕ → Option (List ℕ)
+phrase_out hard phrase = reassemble phrase (process hard phrase 0 (syllables phrase))
+
+-- ── 문장 ──────────────────────────────────────────────────────────────
+
+-- es-hangul split(' ')
+abbrev pub push_front : ℕ → List (List ℕ) → List (List ℕ)
+push_front c [] = [ [ c ] ]
+push_front c (p ∷ ps) = (c ∷ p) ∷ ps
+
+abbrev pub split_spaces : List ℕ → List (List ℕ)
+split_spaces [] = [ [] ]
+split_spaces (c ∷ rest) = cond (eqb c 32) ([] ∷ split_spaces rest) (push_front c (split_spaces rest))
+
+-- 첫 공백 앞, 공백이 있는가, 첫 공백 뒤
+abbrev pub upto_space : List ℕ → List ℕ
+upto_space [] = []
+upto_space (c ∷ rest) = cond (eqb c 32) [] (c ∷ upto_space rest)
+
+abbrev pub has_space : List ℕ → Bool
+has_space [] = false
+has_space (c ∷ rest) = eqb c 32 || has_space rest
+
+abbrev pub after_space : List ℕ → List ℕ
+after_space [] = []
+after_space (c ∷ rest) = cond (eqb c 32) rest (after_space rest)
+
+abbrev pub opt_append : Option (List ℕ) → Option (List ℕ) → Option (List ℕ)
+opt_append None _ = None
+opt_append (Some _) None = None
+opt_append (Some xs) (Some ys) = Some (xs ++ ys)
+
+-- es-hangul map(transformHangulPhrase).join(' ')
+abbrev pub join_phrases : Bool → List (List ℕ) → Option (List ℕ)
+join_phrases _ [] = Some []
+join_phrases hard (p ∷ []) = phrase_out hard p
+join_phrases hard (p ∷ (q ∷ ps)) = opt_append (phrase_out hard p) (opt_cons 32 (join_phrases hard (q ∷ ps)))
+
+abbrev pub list_eqb : List ℕ → List ℕ → Bool
+list_eqb [] [] = true
+list_eqb [] (_ ∷ _) = false
+list_eqb (_ ∷ _) [] = false
+list_eqb (x ∷ xs) (y ∷ ys) = eqb x y && list_eqb xs ys
+
+-- 예외 단어 k
+abbrev pub word : List ℕ → ℕ → List ℕ
+word table k =
+  take (get_or EXCEPTION_START (suc k) 0 - get_or EXCEPTION_START k 0) (drop (get_or EXCEPTION_START k 0) table)
+
+abbrev pub exception_scan : List ℕ → List ℕ → Option (List ℕ)
+exception_scan _ [] = None
+exception_scan text (k ∷ ks) =
+  cond (list_eqb text (word EXCEPTION_FROM k)) (Some (word EXCEPTION_TO k)) (exception_scan text ks)
+
+-- 입력 전체가 예외 단어 6개 중 하나면 그 발음
+abbrev pub exception : List ℕ → Option (List ℕ)
+exception text = exception_scan text [ 0, 1, 2, 3, 4, 5 ]
+
+abbrev pub or_else : Option (List ℕ) → Option (List ℕ) → Option (List ℕ)
+or_else None other = other
+or_else (Some w) _ = Some w
+
+-- es-hangul standardizePronunciation(text, { hardConversion: hard }). 예외를 던지는 입력은 None.
+abbrev pub standardize : List ℕ → Bool → Option (List ℕ)
+standardize text hard =
+  cond (eqb (length text) 0) (Some []) (or_else (exception text) (join_phrases hard (split_spaces text)))
+
+-- ── 로마자 ────────────────────────────────────────────────────────────
+
+abbrev pub nz : ℕ → List ℕ
+nz x = cond (eqb x 0) [] [ x ]
+
+abbrev pub vowel_roman : ℕ → List ℕ
+vowel_roman v = nz (get_or ROMAN_JUNG_1 v 0) ++ (nz (get_or ROMAN_JUNG_2 v 0) ++ nz (get_or ROMAN_JUNG_3 v 0))
+
+abbrev pub cho_roman : ℕ → List ℕ
+cho_roman l = nz (get_or ROMAN_CHO_1 l 0) ++ nz (get_or ROMAN_CHO_2 l 0)
+
+abbrev pub jong_roman : ℕ → List ℕ
+jong_roman t =
+  cond (eqb (get_or ROMAN_JONG_DEFINED t 0) 1) (nz (get_or ROMAN_JONG_1 t 0) ++ nz (get_or ROMAN_JONG_2 t 0))
+    UNDEFINED_TEXT
+
+-- 'ㄹ' 은 앞 음절 받침이 'ㄹ' 이면 'l' (108)
+abbrev pub syllable_roman : ℕ → ℕ → List ℕ
+syllable_roman prev c =
+  cond (eqb (cho_of c) 5 && (is_syllable prev && eqb (jong_of prev) 8)) [ 108 ] (cho_roman (cho_of c))
+  ++ (vowel_roman (jung_of c) ++ jong_roman (jong_of c))
+
+abbrev pub consonant_roman : Option ℕ → ℕ → List ℕ
+consonant_roman None c = [ c ]
+consonant_roman (Some l) _ = cho_roman l
+
+abbrev pub char_roman : ℕ → ℕ → List ℕ
+char_roman prev c =
+  cond (is_syllable c) (syllable_roman prev c)
+    (cond (leb 12623 c && leb c 12643) (vowel_roman (c - 12623)) (consonant_roman (index_of c CHOSEONG) c))
+
+abbrev pub roman_list : ℕ → List ℕ → List ℕ
+roman_list _ [] = []
+roman_list prev (c ∷ rest) = char_roman prev c ++ roman_list c rest
+
+abbrev pub opt_roman : Option (List ℕ) → Option (List ℕ)
+opt_roman None = None
+opt_roman (Some said) = Some (roman_list 0 said)
+
+-- es-hangul romanize: 경음화 없이 표준 발음으로 바꾼 뒤 로마자로
+abbrev pub romanize : List ℕ → Option (List ℕ)
+romanize text = opt_roman (standardize text false)

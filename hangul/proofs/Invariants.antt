@@ -1,0 +1,296 @@
+-- 루프 불변식과 척도. 이름 규칙은 examples/exprc 를 따른다:
+-- 크레이트 맨 위 함수 f 는 `f : given.f-given`, 모듈 m 의 함수 f 는 `m-f : given.m-f-given`.
+-- 네 모듈 조각(proofs/invariants/*.part)을 합친 것이다. 이름·필드는 첫 빌드 출력으로 확인한다.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hangul.crate.given {𝓁} as given
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use get_or
+from Rattle.hangul.specs.Syllable use disassemble as spec_disassemble, choseongs, cho_table
+from Rattle.hangul.specs.Pronunciation use
+    member, lookup, index_of, next_index, utf16_units, kind_scan, syllables, process, reassemble, phrase_out,
+    opt_append, join_phrases, split_spaces, exception, exception_scan, roman_list, JUNG_SLOT, JONG_SLOT,
+    list_eqb, upto_space, has_space, after_space,
+    EXCEPTION_FROM, EXCEPTION_TO
+from Rattle.hangul.specs.Keyboard use keys, letters
+from Rattle.hangul.specs.Number use
+    amount_front, amount_int, dec_words, before_dot, after_dot, strip_leading, strip_trailing, say, all_digits
+from Rattle.hangul.specs.Compose use
+    fold, assemble_parts, jungseongs, jongseongs, nonzero, josa_forms, caps, nz_range
+
+-- ═══ lib.rt ═══════════════════════════════════════════════════════════
+
+-- 지금까지 만든 out 과 남은 글자를 푼 것을 이으면 전체를 푼 것과 같다.
+abbrev pub disassemble : given.disassemble-given
+disassemble = record {
+  loop-c = λ now. now.out ++ spec_disassemble now.c-iterator ≡ spec_disassemble now.text.now;
+}
+
+abbrev pub get_choseong : given.get_choseong-given
+get_choseong = record {
+  loop-c = λ now. now.out ++ choseongs now.c-iterator ≡ choseongs now.text.now;
+}
+
+-- ═══ combine.rt ═══════════════════════════════════════════════════════
+
+-- 두 for 가 이어 붙인다
+abbrev pub combine-combine_vowels : given.combine-combine_vowels-given
+combine-combine_vowels = record {
+  loop-x = λ now. now.joined ++ now.x-iterator ≡ now.a.now;
+  loop-y = λ now. now.joined ++ now.y-iterator ≡ now.a.now ++ now.b.now;
+}
+
+-- es-hangul 의 reduce: 누적 문자열(done ++ [last])에 남은 자모를 접으면 전체 결과와 같다
+abbrev pub combine-assemble : given.combine-assemble-given
+combine-assemble = record {
+  loop-i = λ now.
+    (now.parts ≡ spec_disassemble now.text.now)
+    × (now.n ≡ length now.parts)
+    × (1 ≤ now.i)
+    × (fold (Some (now.done ++ [ now.last ])) (drop now.i now.parts) ≡ assemble_parts now.parts);
+}
+
+-- 마지막 글자 앞까지 그대로 옮긴다
+abbrev pub combine-remove_last_character : given.combine-remove_last_character-given
+combine-remove_last_character = record {
+  loop-i = λ now. (now.n ≡ length now.word.now) × (now.out ≡ take now.i now.word.now);
+}
+
+abbrev pub combine-get_jungseong : given.combine-get_jungseong-given
+combine-get_jungseong = record {
+  loop-c = λ now. now.out ++ jungseongs now.c-iterator ≡ jungseongs now.text.now;
+}
+
+abbrev pub combine-get_jongseong : given.combine-get_jongseong-given
+combine-get_jongseong = record {
+  loop-c = λ now. now.out ++ jongseongs now.c-iterator ≡ jongseongs now.text.now;
+}
+
+-- 4칸 중 0 이 아닌 것만 붙인다
+abbrev pub combine-push_form : given.combine-push_form-given
+combine-push_form = record {
+  loop-k = λ now.
+    (now.base ≡ now.kind * 8 + now.which * 4)
+    × (now.out.old ≡ now.args.out.old ++ nz_range josa_forms now.base now.k);
+}
+
+-- 지금까지 본 글자는 모두 대문자
+abbrev pub combine-all_capitals : given.combine-all_capitals-given
+combine-all_capitals = record {
+  loop-c = λ now. caps now.word.now ≡ caps now.c-iterator;
+}
+
+-- 단어를 그대로 옮긴다
+abbrev pub combine-josa : given.combine-josa-given
+combine-josa = record {
+  loop-c = λ now. (now.n ≡ length now.word.now) × (now.out ++ now.c-iterator ≡ now.word.now);
+}
+
+-- 증명에 필요할 보조정리 (proofs 에 둘 것, 아직 없음):
+--  * decompose 의 결과가 cho_index·jung_index·jong_index 와 같다 (compose 단사성: 나눗셈·나머지 유일성).
+--    decompose 의 ensures 가 지금은 compose 역함수만 말하므로 이게 없으면 assemble_pair·shorten·get_* 의 goal 이 안 닫힌다.
+--  * fold 한 걸음: fold (Some acc) (j ∷ rest) ≡ fold (bin acc j) rest (정의) 와
+--    bin (done ++ [ last ]) j 를 init_of/last_of 로 푸는 것: init_of (done ++ [ x ]) ≡ done, last_of (done ++ [ x ]) ≡ x.
+--  * fold None xs ≡ None (count 0 에서 None 을 돌려줄 때).
+--  * drop i parts 와 i 번째 원소: drop i xs ≡ get_or xs i 0 ∷ drop (i + 1) xs (i < length xs).
+--  * 표 사실: 홑자음(cons_back ≡ 0)이면 cons_to_cho < 19, 받침 자모(jong_last t)는 초성이 된다 — 30·28 경우 나눠 계산.
+
+-- ═══ keyboard.rt ══════════════════════════════════════════════════════
+
+-- jamo 는 crate::disassemble 의 결과이고, 그 ensures 가 jamo ≡ disassemble text 를 준다.
+abbrev pub keyboard-hangul_to_qwerty : given.keyboard-hangul_to_qwerty-given
+keyboard-hangul_to_qwerty = record {
+  loop-c = λ now. now.out ++ keys now.c-iterator ≡ keys now.jamo;
+}
+
+abbrev pub keyboard-qwerty_to_alphabet : given.keyboard-qwerty_to_alphabet-given
+keyboard-qwerty_to_alphabet = record {
+  loop-c = λ now. now.out ++ letters now.c-iterator ≡ letters now.text.now;
+}
+
+-- 필요할 lemma (proofs 쪽, default_tactic 에 추가):
+--   keys-append : keys (xs ++ ys) ≡ keys xs ++ keys ys
+--   letters-append : letters (xs ++ ys) ≡ letters xs ++ letters ys
+-- 불변식 한 단계는 out ++ [key_of c] ++ keys rest 이므로 append_assoc 로 충분할 수도 있다.
+
+-- ═══ number.rt ════════════════════════════════════════════════════════
+
+-- push_amount_int: 앞 숫자들(마지막 제외) front = take (len - 1) ds 를 i 까지 읽었다.
+-- 남은 앞 숫자들을 지금 상태(pronun, 맨 앞인가 = i ≡ 0)로 읽은 것을 이으면 처음부터 읽은 것과 같다.
+abbrev pub number-push_amount_int : given.number-push_amount_int-given
+number-push_amount_int = record {
+  loop-i = λ now.
+    (now.out.old ++ amount_front now.pronun (eqb now.i 0) (drop now.i (take (now.len - 1) now.ds.now))
+      ≡ now.args.out.old ++ amount_front true true (take (now.len - 1) now.ds.now))
+    × now.i < now.len
+    × now.len ≡ length now.ds.now;
+  loop-i-measure = λ now. now.len - now.i;
+}
+
+-- push_decimals: for 루프는 측도가 필요 없다.
+abbrev pub number-push_decimals : given.number-push_decimals-given
+number-push_decimals = record {
+  loop-d = λ now. now.out.old ++ dec_words now.d-iterator ≡ now.args.out.old ++ dec_words now.ds.now;
+}
+
+-- 지금까지 모은 숫자와 남은 글자의 before_dot 을 이으면 전체의 before_dot.
+abbrev pub number-digits_before_dot : given.number-digits_before_dot-given
+number-digits_before_dot = record {
+  loop-i = λ now.
+    (now.out ++ before_dot (drop now.i now.text.now) ≡ before_dot now.text.now)
+    × all_digits now.out
+    × now.i ≤ now.n
+    × now.n ≡ length now.text.now;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub number-after_first_dot : given.number-after_first_dot-given
+number-after_first_dot = record {
+  loop-i = λ now.
+    (after_dot (drop now.i now.text.now) ≡ after_dot now.text.now)
+    × now.i ≤ now.n
+    × now.n ≡ length now.text.now;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub number-leading_zeros : given.number-leading_zeros-given
+number-leading_zeros = record {
+  loop-i = λ now.
+    (strip_leading (drop now.i now.ds.now) ≡ strip_leading now.ds.now)
+    × now.i ≤ now.n
+    × now.n ≡ length now.ds.now;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub number-trimmed_len : given.number-trimmed_len-given
+number-trimmed_len = record {
+  loop-k = λ now.
+    (strip_trailing (take now.k now.ds.now) ≡ strip_trailing now.ds.now)
+    × now.k ≤ length now.ds.now;
+  loop-k-measure = λ now. now.k;
+}
+
+
+-- ═══ pronunciation.rt ═════════════════════════════════════════════════
+
+
+-- member: 지금까지 본 원소는 x 가 아니다.
+abbrev pub pronunciation-member : given.pronunciation-member-given
+pronunciation-member = record {
+  loop-y = λ now. member now.x now.list.now ≡ member now.x now.y-iterator;
+}
+
+-- lookup: 앞 i 개의 키는 x 가 아니다.
+abbrev pub pronunciation-lookup : given.pronunciation-lookup-given
+pronunciation-lookup = record {
+  loop-i = λ now.
+    (now.i ≤ length now.keys.now)
+    × (length now.keys.now ≡ length now.values.now)
+    × (lookup now.x now.keys.now now.values.now ≡ lookup now.x (drop now.i now.keys.now) (drop now.i now.values.now));
+  loop-i-measure = λ now. length now.keys - now.i;
+}
+
+-- index_in: 앞 i 칸에는 x 가 없다.
+abbrev pub add_index : ℕ → Option ℕ → Option ℕ
+add_index _ None = None
+add_index i (Some j) = Some (i + j)
+
+abbrev pub pronunciation-index_in : given.pronunciation-index_in-given
+pronunciation-index_in = record {
+  loop-i = λ now. (now.i ≤ length now.table.now)
+    × (index_of now.x now.table.now ≡ add_index now.i (index_of now.x (drop now.i now.table.now)));
+  loop-i-measure = λ now. length now.table - now.i;
+}
+
+abbrev pub pronunciation-list_eq : given.pronunciation-list_eq-given
+pronunciation-list_eq = record {
+  loop-i = λ now. (now.i ≤ length now.a.now) × (length now.a.now ≡ length now.b.now)
+    × (list_eqb now.a.now now.b.now ≡ list_eqb (drop now.i now.a.now) (drop now.i now.b.now));
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+abbrev pub pronunciation-copy_of : given.pronunciation-copy_of-given
+pronunciation-copy_of = record {
+  loop-c = λ now. now.out ++ now.c-iterator ≡ now.s.now;
+}
+
+-- utf16_unit_at: 지금까지 at 개의 UTF-16 단위를 지났고, 그중에 k 번째는 없었다.
+abbrev pub pronunciation-utf16_unit_at : given.pronunciation-utf16_unit_at-given
+pronunciation-utf16_unit_at = record {
+  loop-c = λ now. (now.at ≤ now.k)
+    × (get_or (utf16_units now.phrase.now) now.k 0 ≡ get_or (utf16_units now.c-iterator) (now.k - now.at) 0);
+}
+
+-- combined_kind: 앞 k 개의 이름은 맞지 않았다.
+abbrev pub pronunciation-combined_kind : given.pronunciation-combined_kind-given
+pronunciation-combined_kind = record {
+  loop-k = λ now. (now.k ≤ 7)
+    × (kind_scan now.a now.b [ 0, 1, 2, 3, 4, 5, 6 ] ≡ kind_scan now.a now.b (drop now.k [ 0, 1, 2, 3, 4, 5, 6 ]));
+  loop-k-measure = λ now. 7 - now.k;
+}
+
+-- process_all 의 남은 음절: 머리 음절의 초성만 cur 로 바뀌어 있다.
+abbrev pub with_cho : ℕ → List (ℕ × ℕ × ℕ) → List (ℕ × ℕ × ℕ)
+with_cho _ [] = []
+with_cho cur (s ∷ rest) = (cur, s.1, s.2) ∷ rest
+
+abbrev pub pronunciation-split_syllables : given.pronunciation-split_syllables-given
+pronunciation-split_syllables = record {
+  loop-c = λ now. now.syls ++ syllables now.c-iterator ≡ syllables now.phrase.now;
+}
+
+abbrev pub pronunciation-process_all : given.pronunciation-process_all-given
+pronunciation-process_all = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.n ≡ length now.syls.now)
+    × (process now.hard now.phrase.now 0 now.syls.now
+       ≡ now.done ++ process now.hard now.phrase.now now.i (with_cho now.cur (drop now.i now.syls.now)));
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+-- phrase_into: 지금까지 붙인 out 에 남은 글자를 다시 끼운 결과를 이으면 어절 전체의 결과다.
+abbrev pub pronunciation-phrase_into : given.pronunciation-phrase_into-given
+pronunciation-phrase_into = record {
+  emit = λ now.
+    opt_append (Some now.out.old) (reassemble now.emit-iterator (drop now.k now.done))
+    ≡ opt_append (Some now.args.out.old) (phrase_out now.hard now.phrase.now);
+}
+
+
+-- phrase_end: 앞 i 글자에는 공백이 없다.
+abbrev pub pronunciation-phrase_end : given.pronunciation-phrase_end-given
+pronunciation-phrase_end = record {
+  loop-i = λ now. (now.i ≤ length now.s.now)
+    × (upto_space now.s.now ≡ take now.i now.s.now ++ upto_space (drop now.i now.s.now))
+    × (has_space now.s.now ≡ has_space (drop now.i now.s.now))
+    × (after_space now.s.now ≡ after_space (drop now.i now.s.now));
+  loop-i-measure = λ now. length now.s - now.i;
+}
+
+-- standardize_pronunciation: start 앞의 어절은 out 에 다 붙였다.
+abbrev pub pronunciation-standardize_pronunciation : given.pronunciation-standardize_pronunciation-given
+pronunciation-standardize_pronunciation = record {
+  loop-start = λ now. (now.start ≤ length now.text.now + 1)
+    × (now.start ≤ length now.text.now
+       → join_phrases now.hard (split_spaces now.text.now)
+         ≡ opt_append (Some now.out) (join_phrases now.hard (split_spaces (drop now.start now.text.now))))
+    × (length now.text.now < now.start → join_phrases now.hard (split_spaces now.text.now) ≡ Some now.out);
+  loop-start-measure = λ now. length now.text + 1 - now.start;
+}
+
+-- romanize: 앞 p 글자는 로마자로 적었고, prev 는 그 마지막 글자다.
+abbrev pub pronunciation-romanize : given.pronunciation-romanize-given
+pronunciation-romanize = record {
+  loop-p = λ now. (now.p ≤ length now.said)
+    × (roman_list 0 now.said ≡ now.out ++ roman_list now.prev (drop now.p now.said));
+  loop-p-measure = λ now. length now.said - now.p;
+}
+
+abbrev pub pronunciation-push_all : given.pronunciation-push_all-given
+pronunciation-push_all = record {
+  loop-c = λ now. now.out.old ++ now.c-iterator ≡ now.args.out.old ++ now.s.now;
+}

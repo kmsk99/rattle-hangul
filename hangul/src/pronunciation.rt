@@ -1,0 +1,878 @@
+//! es-hangul `pronunciation` (v2.4.0): `standardizePronunciation` 과 `romanize`.
+//!
+//! 표준 발음법 규칙을 es-hangul 과 같은 순서·같은 조건으로 옮겼다. 규칙마다 함수가 하나이고,
+//! 각 함수의 계약은 `specs/Pronunciation.antt` 의 같은 이름 정의다. 이 모듈의 명세는 규칙
+//! 파이프라인을 그대로 옮긴 것이며, "표준 발음법이 옳다"는 정리가 아니다.
+//!
+//! ## 자모 칸(slot) 표현
+//!
+//! es-hangul 은 음절을 `{ choseong, jungseong, jongseong }` 문자열로 다루고, 겹받침과 이중모음은
+//! 풀어 쓴 두 글자(`'ㄱㅅ'`, `'ㅗㅏ'`)로 둔다. 여기서는 그 문자열 하나를 `u32` 하나로 적는다.
+//!
+//! - `0` 은 빈 문자열 `''`
+//! - 호환 자모 하나는 그 코드포인트 (`'ㄱ'` = `0x3131`)
+//! - 두 글자는 `앞 << 16 | 뒤` (`'ㄱㅅ'` = `0x3131_3145`)
+//! - `UNDEF` 는 자바스크립트 `undefined` (규칙 16 의 표에 없는 키를 읽을 때만 생긴다)
+//!
+//! 규칙은 모두 "현재 음절의 종성"과 "다음 음절의 초성"만 바꾸므로, 규칙 함수는 그 둘을 돌려준다.
+//!
+//! ## es-hangul 과 다른 점
+//!
+//! - es-hangul 이 예외를 던지는 입력(조합할 수 없는 초성·종성이 남는 경우)에는 `None` 을 돌려준다.
+//! - es-hangul 의 예외 단어 표는 평범한 객체라 `"constructor"` 같은 입력에서 함수 객체를 돌려준다.
+//!   여기서는 예외 단어 6개만 예외로 보고, 그런 입력은 평범한 글자로 처리한다.
+
+use crate::{decompose, is_syllable, CHOSEONG};
+
+ghost {
+    from Rattle.hangul.specs.Pronunciation use
+        member, lookup, slot_len, slot_front, slot_back, remove_h, combine, hard_conversion, rule_16,
+        rule_17, rule_19, rule_nl, rule_18, rule_20, rule_12, rule_13_14, rule_9_11, step, utf16_unit_at,
+        combined_kind, phrase_out, exception, standardize, romanize, index_of, opt_below, list_eqb, word,
+        char_roman, nz, vowel_roman, cho_roman, jong_roman, syllable_roman, is_syllable, jong_of,
+        EXCEPTION_FROM, EXCEPTION_TO, syllables, process, opt_append, upto_space, has_space, after_space
+};
+
+// ── 자모 ────────────────────────────────────────────────────────────────
+
+const G: u32 = 0x3131; // ㄱ
+const GG: u32 = 0x3132; // ㄲ
+const N: u32 = 0x3134; // ㄴ
+const D: u32 = 0x3137; // ㄷ
+const R: u32 = 0x3139; // ㄹ
+const M: u32 = 0x3141; // ㅁ
+const B: u32 = 0x3142; // ㅂ
+const S: u32 = 0x3145; // ㅅ
+const SS: u32 = 0x3146; // ㅆ
+const NG: u32 = 0x3147; // ㅇ
+const J: u32 = 0x3148; // ㅈ
+const CH: u32 = 0x314A; // ㅊ
+const T: u32 = 0x314C; // ㅌ
+const H: u32 = 0x314E; // ㅎ
+const I: u32 = 0x3163; // ㅣ
+const RT: u32 = 0x3139_314C; // ㄹㅌ
+const RH: u32 = 0x3139_314E; // ㄹㅎ
+const NH: u32 = 0x3134_314E; // ㄴㅎ
+
+/// 자바스크립트 `undefined`. 자모도, 두 자모도 아니다.
+pub const UNDEF: u32 = 1;
+
+/// 공백. es-hangul 은 `split(' ')` 로 어절을 나눈다.
+const SPACE: u32 = 0x20;
+
+// ── 표 ──────────────────────────────────────────────────────────────────
+
+/// es-hangul `JONGSEONGS`: 종성 번호별 풀어 쓴 종성.
+pub const JONG_SLOT: [u32; 28] = [
+    0, 0x3131, 0x3132, 0x3131_3145, 0x3134, 0x3134_3148, 0x3134_314E, 0x3137, 0x3139, 0x3139_3131,
+    0x3139_3141, 0x3139_3142, 0x3139_3145, 0x3139_314C, 0x3139_314D, 0x3139_314E, 0x3141, 0x3142,
+    0x3142_3145, 0x3145, 0x3146, 0x3147, 0x3148, 0x314A, 0x314B, 0x314C, 0x314D, 0x314E,
+];
+
+/// es-hangul `JUNGSEONGS`: 중성 번호별 풀어 쓴 중성.
+pub const JUNG_SLOT: [u32; 21] = [
+    0x314F, 0x3150, 0x3151, 0x3152, 0x3153, 0x3154, 0x3155, 0x3156, 0x3157, 0x3157_314F, 0x3157_3150,
+    0x3157_3163, 0x315B, 0x315C, 0x315C_3153, 0x315C_3154, 0x315C_3163, 0x3160, 0x3161, 0x3161_3163, 0x3163,
+];
+
+/// 된소리: ㄱ ㄷ ㅂ ㅅ ㅈ → ㄲ ㄸ ㅃ ㅆ ㅉ.
+pub const TENSE_KEYS: [u32; 5] = [0x3131, 0x3137, 0x3142, 0x3145, 0x3148];
+pub const TENSE_VALUES: [u32; 5] = [0x3132, 0x3138, 0x3143, 0x3146, 0x3149];
+
+/// 된소리_받침 (제23항).
+pub const TENSE_JONG: [u32; 16] = [
+    0x3131, 0x3132, 0x314B, 0x3131_3145, 0x3139_3131, 0x3137, 0x3145, 0x3146, 0x3148, 0x314A, 0x314C, 0x3142,
+    0x314D, 0x3139_3142, 0x3139_314D, 0x3142_3145,
+];
+
+/// 어간_받침 (제24·25항).
+pub const STEM_JONG: [u32; 6] = [0x3134, 0x3134_3148, 0x3141, 0x3139_3141, 0x3139_3142, 0x3139_314C];
+
+/// 자음군_단순화 와 그 결과.
+pub const SIMPLIFY_KEYS: [u32; 11] = [
+    0x3139_3141, 0x3131_3145, 0x3139_3131, 0x3139_3142, 0x3139_3145, 0x3142_3145, 0x3134_3148, 0x3134_314E,
+    0x3139_314C, 0x3139_314D, 0x3139_314E,
+];
+pub const SIMPLIFY_VALUES: [u32; 11] = [
+    0x3141, 0x3131, 0x3131, 0x3139, 0x3139, 0x3142, 0x3134, 0x3134, 0x3139, 0x3139, 0x3139,
+];
+
+/// 제16항: 특별한_한글_자모 (디귿 지읒 치읓 키읔 티읕 피읖 히읗) 의 두 글자.
+pub const SPECIAL_NAME_FRONT: [u32; 7] = [0xB514, 0xC9C0, 0xCE58, 0xD0A4, 0xD2F0, 0xD53C, 0xD788];
+pub const SPECIAL_NAME_BACK: [u32; 7] = [0xADFF, 0xC752, 0xC753, 0xC754, 0xC755, 0xC756, 0xC757];
+/// 제16항: 한글_자모 (기역 니은 리을 미음 비읍 시옷 이응) 의 두 글자.
+pub const NAME_FRONT: [u32; 7] = [0xAE30, 0xB2C8, 0xB9AC, 0xBBF8, 0xBE44, 0xC2DC, 0xC774];
+pub const NAME_BACK: [u32; 7] = [0xC5ED, 0xC740, 0xC744, 0xC74C, 0xC74D, 0xC637, 0xC751];
+/// 특별한_한글_자모의_발음: ㄷ ㅈ ㅊ ㅌ ㅎ → ㅅ, ㅋ → ㄱ, ㅍ → ㅂ.
+pub const SPECIAL_SOUND_KEYS: [u32; 7] = [0x3137, 0x3148, 0x314A, 0x314C, 0x314E, 0x314B, 0x314D];
+pub const SPECIAL_SOUND_VALUES: [u32; 7] = [0x3145, 0x3145, 0x3145, 0x3145, 0x3145, 0x3131, 0x3142];
+
+/// 제17항 음의_동화_받침: ㄷ → ㅈ, ㅌ → ㅊ, ㄹㅌ → ㅊ.
+pub const PALATAL_KEYS: [u32; 3] = [0x3137, 0x314C, 0x3139_314C];
+pub const PALATAL_VALUES: [u32; 3] = [0x3148, 0x314A, 0x314A];
+
+/// ㄴ·ㄹ 이 덧나는 현재 음절 모음. `'ㅟ'` 는 풀어 쓴 중성(`'ㅜㅣ'`)과 같을 수 없어서
+/// es-hangul 에서도 실제로는 맞지 않는다. 그 동작을 그대로 둔다.
+pub const NL_VOWELS: [u32; 7] = [0x314F, 0x3150, 0x3153, 0x3154, 0x3157, 0x315C, 0x315F];
+/// ㄴ·ㄹ 이 덧나는 다음 음절 모음: ㅑ ㅕ ㅛ ㅠ ㅣ ㅒ ㅖ.
+pub const NL_NEXT_VOWELS: [u32; 7] = [0x3151, 0x3155, 0x315B, 0x3160, 0x3163, 0x3152, 0x3156];
+/// ㄴ 이 덧나는 받침: ㄱ ㄴ ㄷ ㅁ ㅂ ㅇ.
+pub const NL_TO_N: [u32; 6] = [0x3131, 0x3134, 0x3137, 0x3141, 0x3142, 0x3147];
+
+/// 제19항: ㅁ ㅇ ㄱ ㅂ.
+pub const ASSIM_TO_N: [u32; 4] = [0x3141, 0x3147, 0x3131, 0x3142];
+
+/// 제18항 비음화.
+pub const NASAL_TO_NG: [u32; 5] = [0x3131, 0x3132, 0x314B, 0x3131_3145, 0x3139_3131];
+pub const NASAL_TO_N: [u32; 7] = [0x3137, 0x3145, 0x3146, 0x3148, 0x314A, 0x314C, 0x314E];
+pub const NASAL_TO_M: [u32; 5] = [0x3142, 0x314D, 0x3139_3142, 0x3139_314D, 0x3142_3145];
+
+/// 제12항.
+pub const H_JONG: [u32; 3] = [0x314E, 0x3134_314E, 0x3139_314E];
+pub const H_JONG_SOUND_KEYS: [u32; 4] = [0x3131, 0x3137, 0x3148, 0x3145];
+pub const H_JONG_SOUND_VALUES: [u32; 4] = [0x314B, 0x314C, 0x314A, 0x3146];
+pub const H_FIRST_KEYS: [u32; 7] = [0x3131, 0x3139_3131, 0x3137, 0x3142, 0x3139_3142, 0x3148, 0x3134_3148];
+pub const H_FIRST_VALUES: [u32; 7] = [0x314B, 0x314B, 0x314C, 0x314D, 0x314D, 0x314A, 0x314A];
+pub const H_FIRST_D: [u32; 4] = [0x3145, 0x3146, 0x314A, 0x314C];
+
+/// 제9·10·11항 받침_대표음_발음.
+pub const REPRESENT_KEYS: [u32; 17] = [
+    0x3132, 0x314B, 0x3131_3145, 0x3139_3131, 0x3145, 0x3146, 0x3148, 0x314A, 0x314C, 0x314D, 0x3142_3145,
+    0x3139_314D, 0x3134_3148, 0x3139_3142, 0x3139_3145, 0x3139_314C, 0x3139_3141,
+];
+pub const REPRESENT_VALUES: [u32; 17] = [
+    0x3131, 0x3131, 0x3131, 0x3131, 0x3137, 0x3137, 0x3137, 0x3137, 0x3137, 0x3142, 0x3142, 0x3142, 0x3134,
+    0x3139, 0x3139, 0x3139, 0x3141,
+];
+
+/// 예외 단어 6개. 단어 k 는 `EXCEPTION_FROM[EXCEPTION_START[k]..EXCEPTION_START[k + 1]]` 이고,
+/// 발음은 `EXCEPTION_TO` 의 같은 자리다 (두 표의 단어 길이가 같다).
+/// 베갯잇 깻잎 나뭇잎 도리깻열 뒷윷 (사이시옷), 전역 (단일어).
+pub const EXCEPTION_START: [usize; 7] = [0, 3, 5, 8, 12, 14, 16];
+pub const EXCEPTION_FROM: [u32; 16] = [
+    0xBCA0, 0xAC2F, 0xC787, 0xAE7B, 0xC78E, 0xB098, 0xBB47, 0xC78E, 0xB3C4, 0xB9AC, 0xAE7B, 0xC5F4, 0xB4B7,
+    0xC737, 0xC804, 0xC5ED,
+];
+pub const EXCEPTION_TO: [u32; 16] = [
+    0xBCA0, 0xAC20, 0xB2CF, 0xAE6C, 0xB2D9, 0xB098, 0xBB38, 0xB2D9, 0xB3C4, 0xB9AC, 0xAE6C, 0xB148, 0xB4A8,
+    0xB27B, 0xC800, 0xB141,
+];
+
+/// 로마자: 초성 번호별 (g kk n d tt r m b pp s ss '' j jj ch k t p h). 0 은 글자 없음.
+pub const ROMAN_CHO_1: [u32; 19] = [
+    0x67, 0x6B, 0x6E, 0x64, 0x74, 0x72, 0x6D, 0x62, 0x70, 0x73, 0x73, 0, 0x6A, 0x6A, 0x63, 0x6B, 0x74, 0x70, 0x68,
+];
+pub const ROMAN_CHO_2: [u32; 19] = [0, 0x6B, 0, 0, 0x74, 0, 0, 0, 0x70, 0, 0x73, 0, 0, 0x6A, 0x68, 0, 0, 0, 0];
+/// 로마자: 중성 번호별 (a ae ya yae eo e yeo ye o wa wae oe yo u wo we wi yu eu ui i).
+pub const ROMAN_JUNG_1: [u32; 21] = [
+    0x61, 0x61, 0x79, 0x79, 0x65, 0x65, 0x79, 0x79, 0x6F, 0x77, 0x77, 0x6F, 0x79, 0x75, 0x77, 0x77, 0x77, 0x79,
+    0x65, 0x75, 0x69,
+];
+pub const ROMAN_JUNG_2: [u32; 21] = [
+    0, 0x65, 0x61, 0x61, 0x6F, 0, 0x65, 0x65, 0, 0x61, 0x61, 0x65, 0x6F, 0, 0x6F, 0x65, 0x69, 0x75, 0x75,
+    0x69, 0,
+];
+pub const ROMAN_JUNG_3: [u32; 21] = [0, 0, 0, 0x65, 0, 0, 0x6F, 0, 0, 0, 0x65, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+/// 로마자: 종성 번호별. es-hangul 표에는 ㄱ ㄴ ㄷ ㄹ ㅁ ㅂ ㅇ 과 없음만 있고, 나머지는
+/// 자바스크립트가 `undefined` 를 이어 붙여 `"undefined"` 가 된다. `ROMAN_JONG_DEFINED` 가 0 인 칸이다.
+pub const ROMAN_JONG_DEFINED: [u32; 28] = [
+    1, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+];
+pub const ROMAN_JONG_1: [u32; 28] = [
+    0, 0x6B, 0, 0, 0x6E, 0, 0, 0x74, 0x6C, 0, 0, 0, 0, 0, 0, 0, 0x6D, 0x70, 0, 0, 0, 0x6E, 0, 0, 0, 0, 0, 0,
+];
+pub const ROMAN_JONG_2: [u32; 28] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x67, 0, 0, 0, 0, 0, 0,
+];
+/// `"undefined"`.
+pub const UNDEFINED_TEXT: [u32; 9] = [0x75, 0x6E, 0x64, 0x65, 0x66, 0x69, 0x6E, 0x65, 0x64];
+
+// ── 도우미 ──────────────────────────────────────────────────────────────
+
+/// es-hangul `arrayIncludes(list, x)`.
+fn member(x: u32, list: &[u32]) -> bool
+    ensures { result ≡ member x list.now }
+{
+    for &y in list {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+/// es-hangul `obj[x]` (`hasProperty` 로 확인한 뒤). 키가 없으면 `None`.
+fn lookup(x: u32, keys: &[u32], values: &[u32]) -> Option<u32>
+    requires { length keys.now ≡ length values.now }
+    ensures { result ≡ lookup x keys.now values.now }
+{
+    let mut i = 0;
+    while i < keys.len() {
+        if keys[i] == x {
+            return Some(values[i]);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// 칸에 든 글자 수 (`jongseong.length`).
+fn slot_len(s: u32) -> u32
+    ensures { result ≡ slot_len s }
+{
+    if s == 0 {
+        0
+    } else if s >= 0x1_0000 {
+        2
+    } else {
+        1
+    }
+}
+
+/// 첫 글자 (`jongseong[0]`). 두 글자가 아니면 칸 그대로.
+fn slot_front(s: u32) -> u32
+    ensures { result ≡ slot_front s }
+{
+    if s >= 0x1_0000 { s / 0x1_0000 } else { s }
+}
+
+/// 둘째 글자 (`jongseong[1]`). 두 글자가 아니면 0.
+fn slot_back(s: u32) -> u32
+    ensures { result ≡ slot_back s }
+{
+    if s >= 0x1_0000 { s % 0x1_0000 } else { 0 }
+}
+
+/// es-hangul `replace받침ㅎ`: 첫 'ㅎ' 하나를 지운다.
+fn remove_h(s: u32) -> u32
+    ensures { result ≡ remove_h s }
+{
+    if s >= 0x1_0000 {
+        if s / 0x1_0000 == H {
+            s % 0x1_0000
+        } else if s % 0x1_0000 == H {
+            s / 0x1_0000
+        } else {
+            s
+        }
+    } else if s == H {
+        0
+    } else {
+        s
+    }
+}
+
+/// es-hangul `indexOf`: `x` 가 처음 나오는 자리.
+fn index_in(x: u32, table: &[u32]) -> Option<usize>
+    ensures value { result ≡ index_of x table.now }
+    ensures below { opt_below result (length table.now) ≡ true }
+{
+    let mut i = 0;
+    while i < table.len() {
+        if table[i] == x {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// es-hangul `combineCharacter`. 조합할 수 없으면 (es-hangul 은 예외를 던진다) `None`.
+fn combine(cho: u32, jung: u32, jong: u32) -> Option<u32>
+    ensures { result ≡ combine cho jung jong }
+{
+    let l = index_in(cho, &CHOSEONG);
+    let v = index_in(jung, &JUNG_SLOT);
+    let t = index_in(jong, &JONG_SLOT);
+    if let Some(l) = l {
+        if let Some(v) = v {
+            if let Some(t) = t {
+                return Some(crate::compose(l as u32, v as u32, t as u32));
+            }
+        }
+    }
+    None
+}
+
+// ── 규칙 ────────────────────────────────────────────────────────────────
+// 인자 이름: cur_jung·cur_jong 은 현재 음절, next_* 는 다음 음절. 돌려주는 짝은 (현재 종성, 다음 초성).
+
+/// 경음화 (제23·24·25항). 다음 초성만 바꾼다.
+fn hard_conversion(cur_jong: u32, next_cho: u32, next_jong: u32) -> u32
+    ensures { result ≡ hard_conversion cur_jong next_cho next_jong }
+{
+    match lookup(next_cho, &TENSE_KEYS, &TENSE_VALUES) {
+        None => next_cho,
+        Some(tense) => {
+            if member(next_jong, &SIMPLIFY_KEYS) {
+                next_cho
+            } else if member(cur_jong, &TENSE_JONG) || (member(cur_jong, &STEM_JONG) && next_cho != B) {
+                tense
+            } else {
+                next_cho
+            }
+        }
+    }
+}
+
+/// 제16항. `kind` 는 `combined_kind` 의 값: 0 해당 없음, 1 특별한_한글_자모, 2 한글_자모.
+fn rule_16(cur_jong: u32, next_cho: u32, kind: u32) -> (u32, u32)
+    ensures { result ≡ rule_16 cur_jong next_cho kind }
+{
+    if cur_jong == 0 || next_cho != NG {
+        return (cur_jong, next_cho);
+    }
+    if kind == 1 {
+        let sound = match lookup(cur_jong, &SPECIAL_SOUND_KEYS, &SPECIAL_SOUND_VALUES) {
+            Some(x) => x,
+            None => UNDEF,
+        };
+        (0, sound)
+    } else if kind == 2 {
+        if cur_jong != NG { (0, cur_jong) } else { (cur_jong, cur_jong) }
+    } else {
+        (cur_jong, next_cho)
+    }
+}
+
+/// 제17항 (구개음화).
+fn rule_17(cur_jong: u32, next_cho: u32, next_jung: u32) -> (u32, u32)
+    ensures { result ≡ rule_17 cur_jong next_cho next_jung }
+{
+    if next_jung != I {
+        return (cur_jong, next_cho);
+    }
+    let mut jong = cur_jong;
+    let mut cho = next_cho;
+    if cho == NG {
+        if let Some(x) = lookup(jong, &PALATAL_KEYS, &PALATAL_VALUES) {
+            cho = x;
+            jong = if jong == RT { R } else { 0 };
+        }
+    }
+    if cho == H && jong == D {
+        cho = CH;
+        jong = 0;
+    }
+    (jong, cho)
+}
+
+/// 제19항. 다음 초성만 바꾼다.
+fn rule_19(cur_jong: u32, next_cho: u32) -> u32
+    ensures { result ≡ rule_19 cur_jong next_cho }
+{
+    if member(cur_jong, &ASSIM_TO_N) && next_cho == R { N } else { next_cho }
+}
+
+/// 'ㄴ, ㄹ' 이 덧나는 동화작용 (제29항).
+fn rule_nl(cur_jung: u32, cur_jong: u32, next_cho: u32, next_jung: u32, next_jong: u32) -> (u32, u32)
+    ensures { result ≡ rule_nl cur_jung cur_jong next_cho next_jung next_jong }
+{
+    let applies = cur_jong != 0 && next_cho == NG && member(next_jung, &NL_NEXT_VOWELS);
+    let is_i = next_cho == NG && next_jung == I && next_jong == 0 && !member(cur_jong, &SIMPLIFY_KEYS);
+    if !applies || is_i {
+        return (cur_jong, next_cho);
+    }
+    let mut jong = cur_jong;
+    let mut cho = next_cho;
+    if member(cur_jung, &NL_VOWELS) {
+        if member(jong, &NL_TO_N) {
+            if jong == G {
+                jong = NG;
+            }
+            cho = N;
+        }
+        if jong == R {
+            cho = R;
+        }
+    } else {
+        match lookup(jong, &SIMPLIFY_KEYS, &SIMPLIFY_VALUES) {
+            Some(x) => jong = x,
+            None => cho = jong,
+        }
+    }
+    (jong, cho)
+}
+
+/// 제18항 (비음화). 현재 종성만 바꾼다.
+fn rule_18(cur_jong: u32, next_cho: u32) -> u32
+    ensures { result ≡ rule_18 cur_jong next_cho }
+{
+    if cur_jong == 0 || !(next_cho == N || next_cho == M) {
+        return cur_jong;
+    }
+    let mut jong = cur_jong;
+    if member(jong, &NASAL_TO_NG) {
+        jong = NG;
+    }
+    if member(jong, &NASAL_TO_N) {
+        jong = N;
+    }
+    if member(jong, &NASAL_TO_M) {
+        jong = M;
+    }
+    jong
+}
+
+/// 제20항 (유음화).
+fn rule_20(cur_jong: u32, next_cho: u32) -> (u32, u32)
+    ensures { result ≡ rule_20 cur_jong next_cho }
+{
+    let jong = if cur_jong == N && next_cho == R { R } else { cur_jong };
+    let cho = if next_cho == N && (jong == R || jong == RH || jong == RT) { R } else { next_cho };
+    (jong, cho)
+}
+
+/// 제12항 (받침 ㅎ). 다음 음절이 없으면 `has_next` 가 거짓이고 `next_cho` 는 쓰지 않는다.
+fn rule_12(cur_jong: u32, has_next: bool, next_cho: u32) -> (u32, u32)
+    ensures { result ≡ rule_12 cur_jong has_next next_cho }
+{
+    if cur_jong == 0 {
+        return (cur_jong, next_cho);
+    }
+    let mut jong = cur_jong;
+    let mut cho = next_cho;
+    if member(jong, &H_JONG) {
+        if has_next {
+            if let Some(x) = lookup(cho, &H_JONG_SOUND_KEYS, &H_JONG_SOUND_VALUES) {
+                cho = x;
+                jong = remove_h(jong);
+            }
+            if cho == N && (jong == NH || jong == RH) {
+                jong = remove_h(jong);
+            }
+            if cho == NG {
+                jong = if jong == NH || jong == RH { remove_h(jong) } else { 0 };
+            } else {
+                jong = remove_h(jong);
+            }
+        } else {
+            jong = remove_h(jong);
+        }
+    }
+    if has_next && cho == H {
+        if let Some(x) = lookup(jong, &H_FIRST_KEYS, &H_FIRST_VALUES) {
+            cho = x;
+            jong = if slot_len(jong) == 1 { 0 } else { slot_front(jong) };
+        } else if member(jong, &H_FIRST_D) {
+            cho = T;
+            jong = 0;
+        }
+    }
+    (jong, cho)
+}
+
+/// 제13·14항 (연음).
+fn rule_13_14(cur_jong: u32, next_cho: u32) -> (u32, u32)
+    ensures { result ≡ rule_13_14 cur_jong next_cho }
+{
+    if cur_jong == 0 || next_cho != NG {
+        return (cur_jong, next_cho);
+    }
+    let mut jong = cur_jong;
+    let mut cho = next_cho;
+    let len = slot_len(jong);
+    let same = slot_front(jong) == slot_back(jong);
+    if jong != NG && jong != 0 && (len == 1 || (len == 2 && same)) {
+        cho = jong;
+        jong = 0;
+    }
+    if slot_len(jong) == 2 && slot_front(jong) != slot_back(jong) {
+        let back = slot_back(jong);
+        cho = if back == S { SS } else { back };
+        jong = slot_front(jong);
+    }
+    (jong, cho)
+}
+
+/// 제9·10·11항 (받침 대표음). 현재 종성만 바꾼다.
+fn rule_9_11(cur_jong: u32, has_next: bool, next_cho: u32) -> u32
+    ensures { result ≡ rule_9_11 cur_jong has_next next_cho }
+{
+    if cur_jong == 0 || (has_next && next_cho == NG) {
+        return cur_jong;
+    }
+    match lookup(cur_jong, &REPRESENT_KEYS, &REPRESENT_VALUES) {
+        Some(x) => x,
+        None => cur_jong,
+    }
+}
+
+/// es-hangul `applyRules`: 규칙 전부를 순서대로. 돌려주는 짝은 (현재 종성, 다음 초성).
+fn step(
+    hard: bool,
+    kind: u32,
+    cur_jung: u32,
+    cur_jong: u32,
+    has_next: bool,
+    next_cho: u32,
+    next_jung: u32,
+    next_jong: u32,
+) -> (u32, u32)
+    ensures { result ≡ step hard kind cur_jung cur_jong has_next next_cho next_jung next_jong }
+{
+    let mut jong = cur_jong;
+    let mut cho = next_cho;
+    if has_next && hard {
+        cho = hard_conversion(jong, cho, next_jong);
+    }
+    if has_next {
+        let (j, c) = rule_16(jong, cho, kind);
+        let (j, c) = rule_17(j, c, next_jung);
+        let c = rule_19(j, c);
+        let (j, c) = rule_nl(cur_jung, j, c, next_jung, next_jong);
+        let j = rule_18(j, c);
+        let (j, c) = rule_20(j, c);
+        jong = j;
+        cho = c;
+    }
+    let (j, c) = rule_12(jong, has_next, cho);
+    jong = j;
+    cho = c;
+    if has_next {
+        let (j, c) = rule_13_14(jong, cho);
+        jong = j;
+        cho = c;
+    }
+    jong = rule_9_11(jong, has_next, cho);
+    (jong, cho)
+}
+
+// ── 어절 ────────────────────────────────────────────────────────────────
+
+/// 자바스크립트 `phrase[k]`: 어절을 UTF-16 으로 적었을 때 k 번째 단위. 없으면 0.
+fn utf16_unit_at(phrase: &[u32], k: usize) -> u32
+    ensures { result ≡ utf16_unit_at phrase.now k }
+{
+    let mut at = 0;
+    for &c in phrase {
+        if c >= 0x1_0000 {
+            let v = c - 0x1_0000;
+            if at == k {
+                return 0xD800 + v / 1024;
+            }
+            if at + 1 == k {
+                return 0xDC00 + v % 1024;
+            }
+            at += 2;
+        } else {
+            if at == k {
+                return c;
+            }
+            at += 1;
+        }
+    }
+    0
+}
+
+/// 제16항이 보는 `phrase[index - 1] + phrase[index]`. es-hangul 은 `index` 로 음절 번호를 쓰므로,
+/// 어절 앞에 한글이 아닌 글자가 있으면 다른 두 글자를 본다. 그 동작을 그대로 옮긴다.
+fn combined_kind(phrase: &[u32], index: usize) -> u32
+    ensures { result ≡ combined_kind phrase.now index }
+{
+    if index == 0 {
+        return 0;
+    }
+    let a = utf16_unit_at(phrase, index - 1);
+    let b = utf16_unit_at(phrase, index);
+    let mut k = 0;
+    while k < 7 {
+        if SPECIAL_NAME_FRONT[k] == a && SPECIAL_NAME_BACK[k] == b {
+            return 1;
+        }
+        if NAME_FRONT[k] == a && NAME_BACK[k] == b {
+            return 2;
+        }
+        k += 1;
+    }
+    0
+}
+
+/// 어절의 음절을 (초성, 중성, 종성) 칸으로 푼다. 음절이 아닌 글자는 건너뛴다.
+fn split_syllables(phrase: &[u32]) -> Vec<(u32, u32, u32)>
+    ensures { result ≡ syllables phrase.now }
+{
+    let mut syls: Vec<(u32, u32, u32)> = Vec::new();
+    for &c in phrase {
+        if is_syllable(c) {
+            let (l, v, t) = decompose(c);
+            syls.push((CHOSEONG[l as usize], JUNG_SLOT[v as usize], JONG_SLOT[t as usize]));
+        }
+    }
+    syls
+}
+
+/// 규칙을 음절마다 차례로 적용한다 (es-hangul applyRules 루프). `cur` 는 앞 단계가 바꿔 놓은
+/// 현재 음절의 초성이다.
+fn process_all(phrase: &[u32], hard: bool, syls: &[(u32, u32, u32)]) -> Vec<(u32, u32, u32)>
+    ensures { result ≡ process hard phrase.now 0 syls.now }
+{
+    let n = syls.len();
+    let mut done: Vec<(u32, u32, u32)> = Vec::new();
+    if n == 0 {
+        return done;
+    }
+    let (first, _, _) = syls[0];
+    let mut cur = first;
+    let mut i = 0;
+    while i < n {
+        let (_, jung, jong) = syls[i];
+        if i + 1 < n {
+            let (nc, nv, nt) = syls[i + 1];
+            let (j, c) = step(hard, combined_kind(phrase, i), jung, jong, true, nc, nv, nt);
+            done.push((cur, jung, j));
+            cur = c;
+        } else {
+            let (j, _) = step(hard, 0, jung, jong, false, 0, 0, 0);
+            done.push((cur, jung, j));
+        }
+        i += 1;
+    }
+    done
+}
+
+/// 어절 하나를 표준 발음으로 바꿔 `out` 뒤에 붙인다. 조합할 수 없으면 `false`.
+fn phrase_into(phrase: &[u32], hard: bool, out: &mut Vec<u32>) -> bool
+    ensures fails { result ≡ false → phrase_out hard phrase.now ≡ None }
+    ensures appends { (said : List ℕ) → phrase_out hard phrase.now ≡ Some said → (result ≡ true) × (out.new ≡ out.old ++ said) }
+    ensures joined { opt_append (Some out.old) (phrase_out hard phrase.now) ≡ cond result (Some out.new) None }
+{
+    let syls = split_syllables(phrase);
+    let done = process_all(phrase, hard, &syls);
+    // 원래 자리에 다시 끼운다. 음절이 아닌 글자는 그대로 둔다.
+    let mut k = 0;
+    'emit: for &c in phrase {
+        if is_syllable(c) {
+            if k >= done.len() {
+                return false;
+            }
+            let (l, v, t) = done[k];
+            match combine(l, v, t) {
+                Some(s) => out.push(s),
+                None => return false,
+            }
+            k += 1;
+        } else {
+            out.push(c);
+        }
+    }
+    true
+}
+
+/// 두 목록이 글자까지 같은가.
+fn list_eq(a: &[u32], b: &[u32]) -> bool
+    ensures { result ≡ list_eqb a.now b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// 목록을 그대로 옮겨 담는다.
+fn copy_of(s: &[u32]) -> Vec<u32>
+    ensures { result ≡ s.now }
+{
+    let mut out = Vec::new();
+    for &c in s {
+        out.push(c);
+    }
+    out
+}
+
+/// 예외 단어 k 와 같으면 그 발음.
+fn exception_word(text: &[u32], k: usize) -> Option<Vec<u32>>
+    requires { k < 6 }
+    ensures { result ≡ cond (list_eqb text.now (word EXCEPTION_FROM k)) (Some (word EXCEPTION_TO k)) None }
+{
+    let start = EXCEPTION_START[k];
+    let end = EXCEPTION_START[k + 1];
+    if list_eq(text, &EXCEPTION_FROM[start..end]) {
+        Some(copy_of(&EXCEPTION_TO[start..end]))
+    } else {
+        None
+    }
+}
+
+/// 입력 전체가 예외 단어면 그 발음. 단어 6개를 차례로 본다.
+fn exception(text: &[u32]) -> Option<Vec<u32>>
+    ensures { result ≡ exception text.now }
+{
+    if let Some(w) = exception_word(text, 0) {
+        return Some(w);
+    }
+    if let Some(w) = exception_word(text, 1) {
+        return Some(w);
+    }
+    if let Some(w) = exception_word(text, 2) {
+        return Some(w);
+    }
+    if let Some(w) = exception_word(text, 3) {
+        return Some(w);
+    }
+    if let Some(w) = exception_word(text, 4) {
+        return Some(w);
+    }
+    exception_word(text, 5)
+}
+
+/// 첫 공백의 자리 (없으면 끝).
+fn phrase_end(s: &[u32]) -> usize
+    ensures {
+        result ≤ length s.now × upto_space s.now ≡ take result s.now
+        × has_space s.now ≡ ltb result (length s.now) × after_space s.now ≡ drop (result + 1) s.now
+    }
+{
+    let mut i = 0;
+    while i < s.len() && s[i] != SPACE {
+        i += 1;
+    }
+    i
+}
+
+/// es-hangul `standardizePronunciation(text, { hardConversion: hard })`.
+/// es-hangul 이 예외를 던지는 입력에는 `None`. 어절은 공백 하나로 나누고, 공백으로 다시 잇는다.
+pub fn standardize_pronunciation(text: &[u32], hard: bool) -> Option<Vec<u32>>
+    ensures { result ≡ standardize text.now hard }
+{
+    if text.len() == 0 {
+        return Some(Vec::new());
+    }
+    if let Some(word) = exception(text) {
+        return Some(word);
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start <= text.len() {
+        let rest = &text[start..];
+        let end = phrase_end(rest);
+        if !phrase_into(&rest[..end], hard, &mut out) {
+            return None;
+        }
+        if end < rest.len() {
+            out.push(SPACE);
+        }
+        start = start + end + 1;
+    }
+    Some(out)
+}
+
+// ── 로마자 ──────────────────────────────────────────────────────────────
+
+fn push_nonzero(out: &mut Vec<u32>, c: u32)
+    ensures { out.new ≡ out.old ++ nz c }
+{
+    if c != 0 {
+        out.push(c);
+    }
+}
+
+/// 목록을 모두 붙인다.
+fn push_all(out: &mut Vec<u32>, s: &[u32])
+    ensures { out.new ≡ out.old ++ s.now }
+{
+    for &c in s {
+        out.push(c);
+    }
+}
+
+/// 중성 번호 v 의 로마자.
+fn push_vowel_roman(out: &mut Vec<u32>, v: usize)
+    requires { v < 21 }
+    ensures { out.new ≡ out.old ++ vowel_roman v }
+{
+    push_nonzero(out, ROMAN_JUNG_1[v]);
+    push_nonzero(out, ROMAN_JUNG_2[v]);
+    push_nonzero(out, ROMAN_JUNG_3[v]);
+}
+
+/// 초성 번호 l 의 로마자.
+fn push_cho_roman(out: &mut Vec<u32>, l: usize)
+    requires { l < 19 }
+    ensures { out.new ≡ out.old ++ cho_roman l }
+{
+    push_nonzero(out, ROMAN_CHO_1[l]);
+    push_nonzero(out, ROMAN_CHO_2[l]);
+}
+
+/// 종성 번호 t 의 로마자. es-hangul 표에 없는 받침은 "undefined" 가 된다.
+fn push_jong_roman(out: &mut Vec<u32>, t: usize)
+    requires { t < 28 }
+    ensures { out.new ≡ out.old ++ jong_roman t }
+{
+    if ROMAN_JONG_DEFINED[t] == 1 {
+        push_nonzero(out, ROMAN_JONG_1[t]);
+        push_nonzero(out, ROMAN_JONG_2[t]);
+    } else {
+        push_all(out, &UNDEFINED_TEXT);
+    }
+}
+
+/// 앞 음절 받침이 'ㄹ' 인가 (울릉 → ulleung 의 'ㄹ' 을 'l' 로 적는다).
+fn after_rieul(prev: u32) -> bool
+    ensures { result ≡ (is_syllable prev && eqb (jong_of prev) 8) }
+{
+    if is_syllable(prev) {
+        let (_, _, pt) = decompose(prev);
+        pt == 8
+    } else {
+        false
+    }
+}
+
+/// 음절 하나의 로마자.
+fn push_syllable_roman(out: &mut Vec<u32>, prev: u32, c: u32)
+    requires { is_syllable c ≡ true }
+    ensures { out.new ≡ out.old ++ syllable_roman prev c }
+{
+    let (l, v, t) = decompose(c);
+    if l == 5 && after_rieul(prev) {
+        out.push(0x6C);
+    } else {
+        push_cho_roman(out, l as usize);
+    }
+    push_vowel_roman(out, v as usize);
+    push_jong_roman(out, t as usize);
+}
+
+/// 글자 하나를 로마자로 적는다. `prev` 는 앞 글자다.
+fn push_char_roman(out: &mut Vec<u32>, prev: u32, c: u32)
+    ensures { out.new ≡ out.old ++ char_roman prev c }
+{
+    if is_syllable(c) {
+        push_syllable_roman(out, prev, c);
+    } else if 0x314F <= c && c <= 0x3163 {
+        push_vowel_roman(out, (c - 0x314F) as usize);
+    } else if let Some(l) = index_in(c, &CHOSEONG) {
+        push_cho_roman(out, l);
+    } else {
+        out.push(c);
+    }
+}
+
+/// es-hangul `romanize`: 경음화 없이 표준 발음으로 바꾼 뒤 글자마다 로마자로 적는다.
+pub fn romanize(text: &[u32]) -> Option<Vec<u32>>
+    ensures { result ≡ romanize text.now }
+{
+    let said = match standardize_pronunciation(text, false) {
+        Some(x) => x,
+        None => return None,
+    };
+    let mut out = Vec::new();
+    let mut prev = 0;
+    let mut p = 0;
+    while p < said.len() {
+        let c = said[p];
+        push_char_roman(&mut out, prev, c);
+        prev = c;
+        p += 1;
+    }
+    Some(out)
+}

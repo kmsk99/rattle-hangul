@@ -1,0 +1,3 @@
+# Rattle 저장소의 사용자 설정을 그대로 따른다 (tests/outside 와 같은 방식).
+try-import %workspace%/../rattle/rattle/user.bazelrc
+try-import %workspace%/user.bazelrc

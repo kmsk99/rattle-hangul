@@ -1,0 +1,37 @@
+#![dialect(Rust)]
+
+use hangul::combine::{josa, JOSA_EUL_REUL, JOSA_I_GA};
+use hangul::{get_choseong, keyboard, pronunciation};
+
+/// 문자열 ↔ 코드포인트. rattle-hangul 의 함수는 모두 코드포인트(u32) 슬라이스를 받는다.
+fn cps(s: &str) -> Vec<u32> {
+    s.chars().map(|c| c as u32).collect()
+}
+fn text(v: &[u32]) -> String {
+    v.iter().map(|&c| char::from_u32(c).unwrap()).collect()
+}
+
+fn main() {
+    // 초성 검색
+    let search_word = cps("라면");
+    let user_input = cps("ㄹㅁ");
+    println!("{}", text(&get_choseong(&search_word))); // ㄹㅁ
+    println!("{}", get_choseong(&search_word) == user_input); // true
+
+    // 조사 붙이기
+    println!("{} 먹었습니다.", text(&josa(&cps("사과"), JOSA_EUL_REUL))); // 사과를 먹었습니다.
+    println!("{} 맛있습니다.", text(&josa(&cps("바나나"), JOSA_I_GA))); // 바나나가 맛있습니다.
+
+    // 한/영 키 전환을 잊고 친 글자 되살리기
+    if let Some(fixed) = keyboard::qwerty_to_hangul(&cps("dkssudgktpdy")) {
+        println!("{}", text(&fixed)); // 안녕하세요
+    }
+
+    // 표준 발음과 로마자 표기
+    if let Some(said) = pronunciation::standardize_pronunciation(&cps("굳이"), true) {
+        println!("{}", text(&said)); // 구지
+    }
+    if let Some(roman) = pronunciation::romanize(&cps("닭이")) {
+        println!("{}", text(&roman)); // dalgi
+    }
+}

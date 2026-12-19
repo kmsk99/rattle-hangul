@@ -1,0 +1,127 @@
+# rattle-hangul &middot; [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Proved with Rattle](https://img.shields.io/badge/proved%20with-Rattle-8a2be2.svg)](https://github.com/anthropics/rattle) [![es-hangul 2.4.0](https://img.shields.io/badge/es--hangul-2.4.0-3182f6.svg)](https://github.com/toss/es-hangul)
+
+[한국어](README.md) | English
+
+`rattle-hangul` is a port of [es-hangul](https://github.com/toss/es-hangul) to [Rattle](https://github.com/anthropics/rattle).
+It covers every public function of es-hangul: initial-consonant search, attaching particles (josa), splitting and composing jamo, Dubeolsik keyboard conversion, reading numbers, standard pronunciation and romanization.
+
+The difference is that **every function comes with a proof**. Each one behaves exactly as its mathematical specification says, and it always terminates without panicking or overflowing. If the compiler can't check a proof, the build fails.
+
+> Rattle is a research preview from Anthropic and has not been security audited. This library is experimental too.
+
+## Examples
+
+All functions take slices of Unicode code points (`u32`).
+
+```rust
+use hangul::combine::{josa, JOSA_EUL_REUL, JOSA_I_GA};
+use hangul::{get_choseong, keyboard, pronunciation};
+
+// Initial-consonant search
+let search_word = cps("라면");
+let user_input = cps("ㄹㅁ");
+get_choseong(&search_word);                   // ㄹㅁ
+get_choseong(&search_word) == user_input;     // true
+
+// Attaching particles
+josa(&cps("사과"), JOSA_EUL_REUL);             // 사과를
+josa(&cps("바나나"), JOSA_I_GA);               // 바나나가
+
+// Recover text typed with the wrong keyboard layout
+keyboard::qwerty_to_hangul(&cps("dkssudgktpdy"));          // Some(안녕하세요)
+
+// Standard pronunciation and romanization
+pronunciation::standardize_pronunciation(&cps("굳이"), true); // Some(구지)
+pronunciation::romanize(&cps("닭이"));                       // Some(dalgi)
+```
+
+The full program is [`examples/usage`](examples/usage/src/main.rt). The results in the comments are its actual output.
+
+## What is proved
+
+The contract of `get_choseong` is one line.
+
+```rust
+pub fn get_choseong(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ spec_choseongs text.now }
+```
+
+`spec_choseongs` is a mathematical definition in [`hangul/specs/Syllable.antt`](hangul/specs/Syllable.antt). It states the Unicode Hangul syllable formula (`U+AC00 + (initial×21 + medial)×28 + final`) directly.
+
+When `bazel build //hangul:hangul` passes:
+
+- **Matches the spec**: every function returns what its definition in `hangul/specs/` says.
+- **Safe and terminating**: no panics, integer overflow or out-of-bounds access, and every call returns (`#![total]`).
+- **No escape hatches**: no axioms, `proved = False`, unproved markers or `unsafe`.
+
+Not proved yet:
+
+- Round-trip theorems. For example, "Hangul typed on Dubeolsik always comes back as the same text" has no counterexample in testing, but its proof is the next step.
+- Theorems about the executable. Today's theorems are about the library.
+- The pronunciation spec follows es-hangul's rule pipeline, so "behaves as specified" does not mean "follows the official standard pronunciation rules".
+
+See [SPEC.md](SPEC.md) (Korean) for the details.
+
+## Functions
+
+| Module | Functions | es-hangul |
+|---|---|---|
+| `hangul` | `disassemble` `get_choseong` `has_batchim` `compose` `decompose` `is_syllable` | `disassemble` `getChoseong` `hasBatchim` |
+| `hangul::combine` | `assemble` `combine_character` `combine_vowels` `can_be_choseong` `can_be_jungseong` `can_be_jongseong` `get_jungseong` `get_jongseong` `remove_last_character` `josa` `josa_pick` | `assemble` `combineCharacter` `combineVowels` `canBe*` `getJungseong` `getJongseong` `removeLastCharacter` `josa` `josa.pick` |
+| `hangul::keyboard` | `hangul_to_qwerty` `qwerty_to_alphabet` `qwerty_to_hangul` | `convertHangulToQwerty` `convertQwertyToAlphabet` `convertQwertyToHangul` |
+| `hangul::number` | `number_to_hangul` `number_to_hangul_mixed` `amount_to_hangul` `days` `susa` `seosusa` | same names |
+| `hangul::pronunciation` | `standardize_pronunciation` `romanize` | same names |
+
+Where es-hangul throws, these functions return `None`. Particles are chosen with 14 constants, from `JOSA_I_GA` (이/가) to `JOSA_IRA_RA` (이라/라).
+
+## Does it match es-hangul?
+
+The compiled binary was compared with es-hangul 2.4.0 directly.
+
+| Comparison | Size | Mismatches |
+|---|---|---|
+| The real binary, [`scripts/e2e.mjs`](scripts/e2e.mjs) | 30,000 text lines × 43 outputs, 42,001 number lines × 9 outputs | 0 |
+| A Python copy of the same logic, [`scripts/check_all.sh`](scripts/check_all.sh) | every BMP character, every syllable × jamo pair, every number 0–1,000,000, 4.3M pronunciation pairs | 0 |
+
+A few behaviours differ on purpose:
+
+- With a compound vowel letter, `combineCharacter('ㄱ', 'ㅘ')` returns a stray character (U+ABE4) in es-hangul. Here it returns `과`. A fix is open upstream ([#407](https://github.com/toss/es-hangul/pull/407)).
+- Above 2^53, es-hangul reads numbers through floating point and gets some wrong. Here `u64` values are read exactly.
+- Removing a character outside the BMP, such as an emoji, removes half a UTF-16 pair in es-hangul. Here it removes the whole character.
+
+## Building
+
+You need x86-64 Linux with AVX2 and at least 16 GiB of memory. Rattle has no prebuilt compiler, so you bootstrap it once. This takes 4–6 hours on 12 cores with 32 GiB.
+
+```sh
+git clone https://github.com/anthropics/rattle.git
+cd rattle && git checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
+cd rattle && (cd ../antt && rustup target add x86_64-unknown-linux-musl) && ./bootstrap.sh
+cd ../..
+
+git clone https://github.com/kmsk99/rattle-hangul.git    # next to the rattle folder
+cd rattle-hangul
+bazel build //hangul:hangul          # check the proofs
+bazel run //examples/usage           # run the example
+```
+
+## Next steps
+
+- Dubeolsik round trip: for every string `s` of complete syllables, `qwerty_to_hangul(hangul_to_qwerty(s)) = Some(s)`
+- Split–compose round trip: `assemble(disassemble(s)) = Some(s)`
+- `number_to_hangul` is injective
+- Theorems about the executable
+
+## Contact
+
+Please report bugs and ask questions in [Issues](https://github.com/kmsk99/rattle-hangul/issues). For anything else, email mason@masonkim.kr.
+
+## Thanks to
+
+- [es-hangul](https://github.com/toss/es-hangul): this library's behaviour, tables and algorithms all follow es-hangul. Thanks to Toss and the es-hangul contributors.
+- [Rattle](https://github.com/anthropics/rattle): thanks to Anthropic for releasing a language whose proofs reach the executable.
+
+## License
+
+MIT © kmsk99. See [LICENSE](LICENSE).
+The notice for es-hangul (MIT © Viva Republica, Inc) is in [NOTICE](NOTICE).

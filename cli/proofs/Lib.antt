@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+-- 대조용 CLI. 남는 goal 은 증명된 함수의 requires(상수 인자·범위 검사) 뿐이라 기본 전술로 닫는다.
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

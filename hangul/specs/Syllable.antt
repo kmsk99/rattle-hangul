@@ -1,0 +1,115 @@
+-- rattle-hangul 명세. 계약은 여기 정의로만 말한다.
+-- 수는 모두 유니코드 코드포인트(10진)다. 44032 = U+AC00 '가', 55203 = U+D7A3 '힣',
+-- 12593 = U+3131 'ㄱ', 12622 = U+314E 'ㅎ', 12623 = U+314F 'ㅏ', 12643 = U+3163 'ㅣ'.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_or
+from Rattle.hangul.types use Batchim, Any, Single, Double
+
+-- ── 음절 공식 (유니코드 3.12 Hangul Syllable Composition) ──────────────
+
+abbrev pub is_syllable : ℕ → Bool
+is_syllable c = leb 44032 c && leb c 55203
+
+abbrev pub compose : ℕ → ℕ → ℕ → ℕ
+compose cho jung jong = 44032 + (cho * 21 + jung) * 28 + jong
+
+abbrev pub cho_index : ℕ → ℕ
+cho_index c = (c - 44032) / 588
+
+abbrev pub jung_index : ℕ → ℕ
+jung_index c = (c - 44032) % 588 / 28
+
+abbrev pub jong_index : ℕ → ℕ
+jong_index c = (c - 44032) % 28
+
+-- ── 표 (값은 한글 호환 자모, 0 은 없음) ──────────────────────────────
+
+-- ㄱ ㄲ ㄴ ㄷ ㄸ ㄹ ㅁ ㅂ ㅃ ㅅ ㅆ ㅇ ㅈ ㅉ ㅊ ㅋ ㅌ ㅍ ㅎ
+abbrev pub cho_table : List ℕ
+cho_table = [ 12593, 12594, 12596, 12599, 12600, 12601, 12609, 12610, 12611, 12613, 12614, 12615, 12616, 12617, 12618, 12619, 12620, 12621, 12622 ]
+
+-- 중성을 홑모음으로: ㅘ → ㅗ ㅏ, ㅙ → ㅗ ㅐ, ㅚ → ㅗ ㅣ, ㅝ → ㅜ ㅓ, ㅞ → ㅜ ㅔ, ㅟ → ㅜ ㅣ, ㅢ → ㅡ ㅣ
+abbrev pub jung_front : List ℕ
+jung_front = [ 12623, 12624, 12625, 12626, 12627, 12628, 12629, 12630, 12631, 12631, 12631, 12631, 12635, 12636, 12636, 12636, 12636, 12640, 12641, 12641, 12643 ]
+
+abbrev pub jung_back : List ℕ
+jung_back = [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 12623, 12624, 12643, 0, 0, 12627, 12628, 12643, 0, 0, 12643, 0 ]
+
+-- 종성(없음 포함 28)을 홑자음으로: ㄳ → ㄱ ㅅ 등. ㄲ·ㅆ 은 나누지 않는다.
+abbrev pub jong_front : List ℕ
+jong_front = [ 0, 12593, 12594, 12593, 12596, 12596, 12596, 12599, 12601, 12601, 12601, 12601, 12601, 12601, 12601, 12601, 12609, 12610, 12610, 12613, 12614, 12615, 12616, 12618, 12619, 12620, 12621, 12622 ]
+
+abbrev pub jong_back : List ℕ
+jong_back = [ 0, 0, 0, 12613, 0, 12616, 12622, 0, 0, 12593, 12609, 12610, 12613, 12620, 12621, 12622, 0, 0, 12613, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+-- 호환 자음 30개(ㄱ..ㅎ)를 홑자음으로
+abbrev pub cons_front : List ℕ
+cons_front = [ 12593, 12594, 12593, 12596, 12596, 12596, 12599, 12600, 12601, 12601, 12601, 12601, 12601, 12601, 12601, 12601, 12609, 12610, 12611, 12610, 12613, 12614, 12615, 12616, 12617, 12618, 12619, 12620, 12621, 12622 ]
+
+abbrev pub cons_back : List ℕ
+cons_back = [ 0, 0, 12613, 0, 12616, 12622, 0, 0, 0, 12593, 12609, 12610, 12613, 12620, 12621, 12622, 0, 0, 0, 12613, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+-- ── 분류 ──────────────────────────────────────────────────────────────
+
+abbrev pub is_consonant : ℕ → Bool
+is_consonant c = leb 12593 c && leb c 12622
+
+abbrev pub is_vowel : ℕ → Bool
+is_vowel c = leb 12623 c && leb c 12643
+
+-- 자바스크립트 정규식 \s 가 받는 문자
+abbrev pub is_js_space : ℕ → Bool
+is_js_space c =
+  (leb 9 c && leb c 13) || (eqb c 32 || (eqb c 160 || (eqb c 5760 || ((leb 8192 c && leb c 8202)
+  || (eqb c 8232 || (eqb c 8233 || (eqb c 8239 || (eqb c 8287 || (eqb c 12288 || eqb c 65279)))))))))
+
+-- ── disassemble ───────────────────────────────────────────────────────
+
+-- 0 이 아닌 것만 차례로
+abbrev pub pair : ℕ → ℕ → List ℕ
+pair front back = cond (eqb front 0) [] [ front ] ++ cond (eqb back 0) [] [ back ]
+
+abbrev pub syllable_parts : ℕ → List ℕ
+syllable_parts c =
+  [ get_or cho_table (cho_index c) 0 ]
+  ++ (pair (get_or jung_front (jung_index c) 0) (get_or jung_back (jung_index c) 0)
+  ++ pair (get_or jong_front (jong_index c) 0) (get_or jong_back (jong_index c) 0))
+
+-- 글자 하나를 푼 결과
+abbrev pub parts : ℕ → List ℕ
+parts c =
+  cond (is_syllable c) (syllable_parts c)
+    (cond (is_consonant c) (pair (get_or cons_front (c - 12593) 0) (get_or cons_back (c - 12593) 0))
+      (cond (is_vowel c) (pair (get_or jung_front (c - 12623) 0) (get_or jung_back (c - 12623) 0))
+        [ c ]))
+
+abbrev pub disassemble : List ℕ → List ℕ
+disassemble [] = []
+disassemble (c ∷ rest) = parts c ++ disassemble rest
+
+-- ── getChoseong ───────────────────────────────────────────────────────
+
+-- 글자 하나의 초성. 4352..4370 은 풀어 쓴(NFD) 초성 자모 U+1100..U+1112.
+-- 8192·8193(U+2000·U+2001)은 es-hangul 의 NFD 정규화가 8194·8195 로 바꾼다.
+abbrev pub choseong_of : ℕ → List ℕ
+choseong_of c =
+  cond (is_syllable c) [ get_or cho_table (cho_index c) 0 ]
+    (cond (leb 4352 c && leb c 4370) [ get_or cho_table (c - 4352) 0 ]
+      (cond (eqb c 8192 || eqb c 8193) [ c + 2 ]
+        (cond (is_consonant c || is_js_space c) [ c ] [])))
+
+abbrev pub choseongs : List ℕ → List ℕ
+choseongs [] = []
+choseongs (c ∷ rest) = choseong_of c ++ choseongs rest
+
+-- ── hasBatchim ────────────────────────────────────────────────────────
+
+abbrev pub has_batchim : ℕ → Batchim → Bool
+has_batchim c Any = is_syllable c && not (eqb (jong_index c) 0)
+has_batchim c Single = is_syllable c && (not (eqb (jong_index c) 0) && eqb (get_or jong_back (jong_index c) 0) 0)
+has_batchim c Double = is_syllable c && not (eqb (get_or jong_back (jong_index c) 0) 0)

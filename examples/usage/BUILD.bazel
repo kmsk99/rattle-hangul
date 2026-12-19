@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# README 의 사용 예시. 이 파일이 빌드되고 출력이 README 와 같은지로 예시를 검증한다.
+rattle_binary(
+    name = "usage",
+    deps = ["@rattle//library/std", "//hangul"],
+)

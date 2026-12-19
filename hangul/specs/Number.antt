@@ -1,0 +1,251 @@
+-- rattle-hangul 숫자 읽기 명세 (es-hangul `src/number` v2.4.0).
+-- 글자는 코드포인트(10진)로 쓴다. 각 표 위의 주석이 그 글자다.
+-- 이 명세는 es-hangul 의 구조(묶음을 모아 거르고 잇기, 자릿수 문자열 처리)를 따라 썼고,
+-- `src/number.rt` 의 누적 방식과는 일부러 다르게 썼다. 둘이 같다는 것이 증명할 내용이다.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_or
+from std.List use reverse
+
+-- ── 표 ────────────────────────────────────────────────────────────────
+
+-- ∅ 일 이 삼 사 오 육 칠 팔 구
+abbrev pub numbers : List (List ℕ)
+numbers = [ [], [ 51068 ], [ 51060 ], [ 49340 ], [ 49324 ], [ 50724 ], [ 50977 ], [ 52832 ], [ 54036 ], [ 44396 ] ]
+
+-- 영 일 이 삼 사 오 육 칠 팔 구
+abbrev pub decimals : List (List ℕ)
+decimals = [ [ 50689 ], [ 51068 ], [ 51060 ], [ 49340 ], [ 49324 ], [ 50724 ], [ 50977 ], [ 52832 ], [ 54036 ], [ 44396 ] ]
+
+-- ∅ 십 백 천
+abbrev pub cardinals : List (List ℕ)
+cardinals = [ [], [ 49901 ], [ 48177 ], [ 52380 ] ]
+
+-- ∅ 만 억 조 경 해 자 양 구 간 정 재 극 항하사 아승기 나유타 불가사의 무량대수 겁 업
+abbrev pub units : List (List ℕ)
+units = [ [], [ 47564 ], [ 50613 ], [ 51312 ], [ 44221 ], [ 54644 ], [ 51088 ], [ 50577 ], [ 44396 ], [ 44036 ], [ 51221 ], [ 51116 ], [ 44537 ], [ 54637, 54616, 49324 ], [ 50500, 49849, 44592 ], [ 45208, 50976, 53440 ], [ 48520, 44032, 49324, 51032 ], [ 47924, 47049, 45824, 49688 ], [ 44161 ], [ 50629 ] ]
+
+-- ∅ 열 스물 서른 마흔 쉰 예순 일흔 여든 아흔 백
+abbrev pub tens : List (List ℕ)
+tens = [ [], [ 50676 ], [ 49828, 47932 ], [ 49436, 47480 ], [ 47560, 55124 ], [ 49776 ], [ 50696, 49692 ], [ 51068, 55124 ], [ 50668, 46304 ], [ 50500, 55124 ], [ 48177 ] ]
+
+-- ∅ 하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉
+abbrev pub susa_ones : List (List ℕ)
+susa_ones = [ [], [ 54616, 45208 ], [ 46168 ], [ 49483 ], [ 45367 ], [ 45796, 49455 ], [ 50668, 49455 ], [ 51068, 44273 ], [ 50668, 45919 ], [ 50500, 54857 ] ]
+
+-- ∅ 한 두 세 네
+abbrev pub classifiers : List (List ℕ)
+classifiers = [ [], [ 54620 ], [ 46160 ], [ 49464 ], [ 45348 ] ]
+
+-- ∅ 한 두 셋 넷 다섯 여섯 일곱 여덟 아홉
+abbrev pub seosusa_ones : List (List ℕ)
+seosusa_ones = [ [], [ 54620 ], [ 46160 ], [ 49483 ], [ 45367 ], [ 45796, 49455 ], [ 50668, 49455 ], [ 51068, 44273 ], [ 50668, 45919 ], [ 50500, 54857 ] ]
+
+-- ∅ 하루 이틀 사흘 나흘 닷새 엿새 이레 여드레 아흐레
+abbrev pub days_ones : List (List ℕ)
+days_ones = [ [], [ 54616, 47336 ], [ 51060, 53952 ], [ 49324, 55128 ], [ 45208, 55128 ], [ 45815, 49352 ], [ 50687, 49352 ], [ 51060, 47112 ], [ 50668, 46300, 47112 ], [ 50500, 55120, 47112 ] ]
+
+-- ∅ 열 스무
+abbrev pub days_tens : List (List ℕ)
+days_tens = [ [], [ 50676 ], [ 49828, 47924 ] ]
+
+-- ∅ 열흘 스무날 서른날
+abbrev pub days_tens_only : List (List ℕ)
+days_tens_only = [ [], [ 50676, 55128 ], [ 49828, 47924, 45216 ], [ 49436, 47480, 45216 ] ]
+
+-- 스무
+abbrev pub seumu : List ℕ
+seumu = [ 49828, 47924 ]
+
+-- 백
+abbrev pub baek : List ℕ
+baek = [ 48177 ]
+
+-- 영
+abbrev pub yeong : ℕ
+yeong = 50689
+
+-- 점
+abbrev pub jeom : ℕ
+jeom = 51216
+
+-- 째
+abbrev pub jjae : ℕ
+jjae = 51704
+
+-- 첫
+abbrev pub cheot : ℕ
+cheot = 52395
+
+-- 둘
+abbrev pub dul : ℕ
+dul = 46168
+
+-- ── 공통 ──────────────────────────────────────────────────────────────
+
+-- 0(표의 빈칸)을 뺀다
+abbrev pub word : List ℕ → List ℕ
+word [] = []
+word (c ∷ rest) = cond (eqb c 0) [] [ c ] ++ word rest
+
+-- 네 자리 묶음 단위 (만·억·…)
+abbrev pub unit_word : ℕ → List ℕ
+unit_word place = get_or units place []
+
+-- 사이에 sep 을 넣어 잇는다 (JS Array.join)
+abbrev pub join : List ℕ → List (List ℕ) → List ℕ
+join _ [] = []
+join _ (x ∷ []) = x
+join sep (x ∷ (y ∷ rest)) = x ++ (sep ++ join sep (y ∷ rest))
+
+-- ── numberToHangul ────────────────────────────────────────────────────
+
+-- 숫자 d 를 자리 pos(0 일, 1 십, 2 백, 3 천)에서. 1 은 십·백·천 앞에서 읽지 않는다
+-- (es-hangul 의 일천→천, 일백→백, 일십→십 치환).
+abbrev pub digit_word : ℕ → ℕ → List ℕ
+digit_word d place =
+  cond (eqb d 0) []
+    (cond (eqb d 1 && ltb 0 place) [] (get_or numbers d []) ++ get_or cardinals place [])
+
+-- 0..9999 묶음 하나 (es-hangul numberToKoreanUpToThousand)
+abbrev pub group_words : ℕ → List ℕ
+group_words v =
+  digit_word (v / 1000) 3 ++ (digit_word (v / 100 % 10) 2 ++ (digit_word (v / 10 % 10) 1 ++ digit_word (v % 10) 0))
+
+-- 0..9999 를 아라비아 숫자로, 1000 이상은 쉼표 (Number#toLocaleString, en-US)
+abbrev pub ascii_group : ℕ → List ℕ
+ascii_group v =
+  cond (leb 1000 v) [ 48 + v / 1000, 44, 48 + v / 100 % 10, 48 + v / 10 % 10, 48 + v % 10 ]
+    (cond (leb 100 v) [ 48 + v / 100, 48 + v / 10 % 10, 48 + v % 10 ]
+      (cond (leb 10 v) [ 48 + v / 10, 48 + v % 10 ] [ 48 + v % 10 ]))
+
+-- 묶음 하나: 0 이면 없고, 아니면 읽은 것 뒤에 단위
+abbrev pub piece : Bool → ℕ → ℕ → List (List ℕ)
+piece mixed g place = cond (eqb g 0) [] [ cond mixed (ascii_group g) (group_words g) ++ unit_word place ]
+
+-- u64 의 묶음들, 큰 자리부터 (u64 는 20자리 이하라 다섯 묶음)
+abbrev pub pieces : Bool → ℕ → List (List ℕ)
+pieces mixed n =
+  piece mixed (n / 10000000000000000) 4
+  ++ (piece mixed (n / 1000000000000 % 10000) 3
+  ++ (piece mixed (n / 100000000 % 10000) 2
+  ++ (piece mixed (n / 10000 % 10000) 1
+  ++ piece mixed (n % 10000) 0)))
+
+abbrev pub groups_text : ℕ → Bool → Bool → List ℕ
+groups_text n spacing mixed = join (cond spacing [ 32 ] []) (pieces mixed n)
+
+abbrev pub hangul_number : ℕ → Bool → List ℕ
+hangul_number n spacing = cond (eqb n 0) [ yeong ] (groups_text n spacing false)
+
+abbrev pub hangul_mixed : ℕ → Bool → List ℕ
+hangul_mixed n spacing = cond (eqb n 0) [ 48 ] (groups_text n spacing true)
+
+-- ── amountToHangul ────────────────────────────────────────────────────
+
+abbrev pub is_digit : ℕ → Bool
+is_digit c = leb 48 c && leb c 57
+
+-- 첫 `.`(46) 앞의 숫자 값들 (숫자·점 아닌 글자는 버린다)
+abbrev pub before_dot : List ℕ → List ℕ
+before_dot [] = []
+before_dot (c ∷ rest) = cond (eqb c 46) [] (cond (is_digit c) [ c - 48 ] [] ++ before_dot rest)
+
+-- 첫 `.` 뒤 (없으면 빈 목록)
+abbrev pub after_dot : List ℕ → List ℕ
+after_dot [] = []
+after_dot (c ∷ rest) = cond (eqb c 46) rest (after_dot rest)
+
+abbrev pub strip_leading : List ℕ → List ℕ
+strip_leading [] = []
+strip_leading (d ∷ rest) = cond (eqb d 0) (strip_leading rest) (d ∷ rest)
+
+abbrev pub strip_trailing : List ℕ → List ℕ
+strip_trailing ds = reverse (strip_leading (reverse ds))
+
+abbrev pub is_single_zero : List ℕ → Bool
+is_single_zero [] = false
+is_single_zero (d ∷ []) = eqb d 0
+is_single_zero (_ ∷ (_ ∷ _)) = false
+
+-- 정수부: 정확히 "0" 이면 그대로, 아니면 앞의 0 을 버린다
+abbrev pub int_digits : List ℕ → List ℕ
+int_digits text = cond (is_single_zero (before_dot text)) (before_dot text) (strip_leading (before_dot text))
+
+-- 소수부(뒤 0 을 버리기 전): 첫 `.` 과 둘째 `.` 사이
+abbrev pub dec_raw : List ℕ → List ℕ
+dec_raw text = before_dot (after_dot text)
+
+-- 자리 pos 의 숫자 d 를 읽을지 (first 는 맨 앞 숫자인가)
+abbrev pub say : Bool → ℕ → ℕ → Bool
+say first d place = not (eqb d 0) && (ltb 1 d || (eqb (place % 4) 0 || first))
+
+-- 모든 원소가 한 자리 숫자(0..9)
+abbrev pub all_digits : List ℕ → Type 0
+all_digits ds = (k : ℕ) → k < length ds → get_or ds k 0 < 10
+
+abbrev pub amount_step : Bool → Bool → ℕ → ℕ → List ℕ
+amount_step pronun first d place =
+  cond (say first d place) (get_or numbers d []) []
+  ++ (cond ((say first d place || pronun) && eqb (place % 4) 0) (unit_word (place / 4)) []
+  ++ cond (not (eqb d 0) && not (eqb (place % 4) 0)) (get_or cardinals (place % 4) []) [])
+
+-- 마지막 숫자를 뺀 앞 숫자들. 자리 = 뒤에 남은 숫자 수 + 1
+abbrev pub amount_front : Bool → Bool → List ℕ → List ℕ
+amount_front _ _ [] = []
+amount_front pronun first (d ∷ rest) =
+  amount_step pronun first d (suc (length rest))
+  ++ amount_front ((say first d (suc (length rest)) || pronun) && not (eqb (suc (length rest) % 4) 0)) false rest
+
+abbrev pub amount_int : List ℕ → List ℕ
+amount_int [] = []
+amount_int (d ∷ rest) =
+  amount_front true true (take (length rest) (d ∷ rest)) ++ get_or numbers (get_or (d ∷ rest) (length rest) 0) []
+
+abbrev pub dec_words : List ℕ → List ℕ
+dec_words [] = []
+dec_words (d ∷ rest) = get_or decimals d [] ++ dec_words rest
+
+abbrev pub amount_text : List ℕ → List ℕ
+amount_text text =
+  cond (is_single_zero (int_digits text) || (eqb (length (int_digits text)) 0 && ltb 0 (length (dec_raw text))))
+    [ yeong ] (amount_int (int_digits text))
+  ++ cond (eqb (length (strip_trailing (dec_raw text))) 0) [] ([ jeom ] ++ dec_words (strip_trailing (dec_raw text)))
+
+abbrev pub amount_words : List ℕ → Option (List ℕ)
+amount_words text = cond (ltb 80 (length (int_digits text))) None (Some (amount_text text))
+
+-- ── days · susa · seosusa ─────────────────────────────────────────────
+
+abbrev pub days_word : ℕ → List ℕ
+days_word n =
+  cond (eqb (n % 10) 0) (get_or days_tens_only (n / 10) [])
+    (get_or days_tens (n / 10) [] ++ get_or days_ones (n % 10) [])
+
+abbrev pub susa_word : ℕ → Bool → List ℕ
+susa_word n false = cond (eqb n 100) baek (get_or tens (n / 10) [] ++ get_or susa_ones (n % 10) [])
+susa_word n true =
+  cond (eqb n 20) seumu
+    (cond (eqb (n % 10) 0) (get_or tens (n / 10) [])
+      (get_or tens (n / 10) [] ++ cond (leb (n % 10) 4) (get_or classifiers (n % 10) []) (get_or susa_ones (n % 10) [])))
+
+abbrev pub ordinal : ℕ → List ℕ
+ordinal n =
+  cond (eqb n 1) [ cheot ]
+    (cond (eqb n 2) [ dul ]
+      (cond (eqb n 20) seumu (get_or tens (n / 10) [] ++ get_or seosusa_ones (n % 10) [])))
+
+abbrev pub seosusa_word : ℕ → List ℕ
+seosusa_word n = cond (ltb n 100) (ordinal n) (hangul_number n false) ++ [ jjae ]
+
+-- ── 증명 목표 (아직 문장만. 증명했다고 주장하지 않는다) ──────────────
+-- 1. hangul_number 단사: n ≢ m → hangul_number n s ≢ hangul_number m s  (s 고정)
+-- 2. hangul_mixed 단사: 같은 꼴.
+-- 3. amount_words 와 hangul_number 의 관계: 십진 표기 digits(n) 에 대해
+--    amount_words (digits n) ≡ Some (hangul_number n false) 는 거짓이다(예: 1000 → 일천 vs 천).
+--    대신 "1 로 시작하는 묶음 머리"에서만 다르다는 꼴로 정리할 수 있는지 볼 것.
+-- 4. seosusa_word 는 언제나 째(jjae)로 끝난다.

@@ -1,0 +1,9 @@
+"""rattle-hangul. Rattle 저장소(github.com/anthropics/rattle, 커밋 3237c149)를 이 저장소 옆 ../rattle 에 둔다."""
+
+module(name = "rattle_hangul")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)

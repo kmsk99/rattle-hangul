@@ -1,0 +1,321 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, drop_next, at_take
+from std.List use append-nil, append_assoc
+from std.Path use refl, ◌≡◌
+from Rattle.hangul.crate.contracts use
+    CHOSEONG-value, JUNG_FRONT-value, JUNG_BACK-value, JONG_FRONT-value, JONG_BACK-value, CONS_FRONT-value,
+    CONS_BACK-value, combine-CONS_TO_CHO-value, combine-CONS_TO_JONG-value, combine-JONG_COMPAT-value,
+    combine-JOSA_FORMS-value, combine-LETTER_LAST-value, keyboard-JAMO_KEY-value, keyboard-KEY_LETTER-value
+from Rattle.hangul.specs.Keyboard use jamo_key, key_letter
+from Rattle.hangul.specs.Compose use cons_to_cho, cons_to_jong, jong_compat, josa_forms, letter_last, nz_range, nz1
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from native.List use
+    get_or, drop_of_length-le, length-drop, length-take_of_le, get_or-drop, get_or-take, get_or-append,
+    get_or-append_right, length-append, get_elem?, take-length, length-take, drop-eq-get_or-cons, drop-drop
+from std.List use reverse, reverse-append, reverse-cons, reverse-reverse
+from RattleGenerated.Prelude use inl, inr, Some, take, drop, ◌-◌, Bool, cond, eqb, length, true, false, ◌&&◌, ◌<◌, ◌∷◌, []
+from Rattle.hangul.crate.needs use
+    number-push_amount_int-loop-i-preserved-goal, number-trimmed_len-loop-k-init-goal,
+    number-trimmed_len-loop-k-preserved-goal, number-trimmed_len-returns-goal,
+    number-digits_before_dot-loop-i-preserved-goal, number-amount_to_hangul-push_amount_int-requires-goal,
+    number-amount_to_hangul-push_decimals-requires-goal, pronunciation-lookup-loop-i-preserved-goal,
+    pronunciation-list_eq-returns-then-len-len-goal, pronunciation-phrase_end-loop-i-preserved-goal,
+    pronunciation-standardize_pronunciation-returns-then-not-phrase_into-goal,
+    pronunciation-standardize_pronunciation-loop-start-preserved-goal
+from Rattle.hangul.crate.contracts use
+    pronunciation-JONG_SLOT-value, pronunciation-JUNG_SLOT-value, pronunciation-TENSE_KEYS-value,
+    pronunciation-TENSE_VALUES-value, pronunciation-TENSE_JONG-value, pronunciation-STEM_JONG-value,
+    pronunciation-SIMPLIFY_KEYS-value, pronunciation-SIMPLIFY_VALUES-value,
+    pronunciation-SPECIAL_NAME_FRONT-value, pronunciation-SPECIAL_NAME_BACK-value,
+    pronunciation-NAME_FRONT-value, pronunciation-NAME_BACK-value, pronunciation-SPECIAL_SOUND_KEYS-value,
+    pronunciation-SPECIAL_SOUND_VALUES-value, pronunciation-PALATAL_KEYS-value,
+    pronunciation-PALATAL_VALUES-value, pronunciation-NL_VOWELS-value, pronunciation-NL_NEXT_VOWELS-value,
+    pronunciation-NL_TO_N-value, pronunciation-ASSIM_TO_N-value, pronunciation-NASAL_TO_NG-value,
+    pronunciation-NASAL_TO_N-value, pronunciation-NASAL_TO_M-value, pronunciation-H_JONG-value,
+    pronunciation-H_JONG_SOUND_KEYS-value, pronunciation-H_JONG_SOUND_VALUES-value,
+    pronunciation-H_FIRST_KEYS-value, pronunciation-H_FIRST_VALUES-value, pronunciation-H_FIRST_D-value,
+    pronunciation-REPRESENT_KEYS-value, pronunciation-REPRESENT_VALUES-value,
+    pronunciation-EXCEPTION_START-value, pronunciation-EXCEPTION_FROM-value, pronunciation-EXCEPTION_TO-value,
+    pronunciation-ROMAN_CHO_1-value, pronunciation-ROMAN_CHO_2-value, pronunciation-ROMAN_JUNG_1-value,
+    pronunciation-ROMAN_JUNG_2-value, pronunciation-ROMAN_JUNG_3-value,
+    pronunciation-ROMAN_JONG_DEFINED-value, pronunciation-ROMAN_JONG_1-value,
+    pronunciation-ROMAN_JONG_2-value, pronunciation-UNDEFINED_TEXT-value
+from Rattle.hangul.specs.Pronunciation use
+    list_eqb, upto_space, has_space, after_space, split_spaces, join_phrases, phrase_out, opt_append, opt_cons,
+       JONG_SLOT, JUNG_SLOT, TENSE_KEYS, TENSE_VALUES, TENSE_JONG, STEM_JONG, SIMPLIFY_KEYS, SIMPLIFY_VALUES,
+    SPECIAL_NAME_FRONT, SPECIAL_NAME_BACK, NAME_FRONT, NAME_BACK, SPECIAL_SOUND_KEYS, SPECIAL_SOUND_VALUES,
+    PALATAL_KEYS, PALATAL_VALUES, NL_VOWELS, NL_NEXT_VOWELS, NL_TO_N, ASSIM_TO_N, NASAL_TO_NG, NASAL_TO_N,
+    NASAL_TO_M, H_JONG, H_JONG_SOUND_KEYS, H_JONG_SOUND_VALUES, H_FIRST_KEYS, H_FIRST_VALUES, H_FIRST_D,
+    REPRESENT_KEYS, REPRESENT_VALUES, EXCEPTION_START, EXCEPTION_FROM, EXCEPTION_TO, ROMAN_CHO_1, ROMAN_CHO_2,
+    ROMAN_JUNG_1, ROMAN_JUNG_2, ROMAN_JUNG_3, ROMAN_JONG_DEFINED, ROMAN_JONG_1, ROMAN_JONG_2, UNDEFINED_TEXT
+from Rattle.hangul.specs.Number use strip_trailing, is_single_zero, all_digits
+from std.List use List, ◌++◌
+from std.Path use ap, ◌∙◌
+from Rattle.hangul.specs.Syllable use
+    cho_table, jung_front, jung_back, jong_front, jong_back, cons_front, cons_back
+
+-- 코드의 표와 명세의 표는 글자 하나까지 같다 (계산으로 확인).
+pub table-cho {𝓁} : CHOSEONG-value {𝓁} ≡ cho_table
+table-cho = refl
+pub table-jung_front {𝓁} : JUNG_FRONT-value {𝓁} ≡ jung_front
+table-jung_front = refl
+pub table-jung_back {𝓁} : JUNG_BACK-value {𝓁} ≡ jung_back
+table-jung_back = refl
+pub table-jong_front {𝓁} : JONG_FRONT-value {𝓁} ≡ jong_front
+table-jong_front = refl
+pub table-jong_back {𝓁} : JONG_BACK-value {𝓁} ≡ jong_back
+table-jong_back = refl
+pub table-cons_front {𝓁} : CONS_FRONT-value {𝓁} ≡ cons_front
+table-cons_front = refl
+pub table-cons_back {𝓁} : CONS_BACK-value {𝓁} ≡ cons_back
+table-cons_back = refl
+
+pub table-cons_to_cho {𝓁} : combine-CONS_TO_CHO-value {𝓁} ≡ cons_to_cho
+table-cons_to_cho = refl
+pub table-cons_to_jong {𝓁} : combine-CONS_TO_JONG-value {𝓁} ≡ cons_to_jong
+table-cons_to_jong = refl
+pub table-jong_compat {𝓁} : combine-JONG_COMPAT-value {𝓁} ≡ jong_compat
+table-jong_compat = refl
+pub table-josa_forms {𝓁} : combine-JOSA_FORMS-value {𝓁} ≡ josa_forms
+table-josa_forms = refl
+pub table-letter_last {𝓁} : combine-LETTER_LAST-value {𝓁} ≡ letter_last
+table-letter_last = refl
+pub table-jamo_key {𝓁} : keyboard-JAMO_KEY-value {𝓁} ≡ jamo_key
+table-jamo_key = refl
+pub table-key_letter {𝓁} : keyboard-KEY_LETTER-value {𝓁} ≡ key_letter
+table-key_letter = refl
+
+-- nz_range 의 한 걸음 (루프 카운터는 k + 1 로 온다)
+pub nz_range-next : (t : List ℕ) (b k : ℕ) → nz_range t b (k + 1) ≡ nz_range t b k ++ nz1 (get_or t (b + k) 0)
+nz_range-next t b k = let e : k + 1 ≡ suc k = omega in ap (λ n. nz_range t b n) e
+
+-- 발음 모듈의 표: 코드와 명세가 글자 하나까지 같다.
+pub table-p-JONG_SLOT {𝓁} : pronunciation-JONG_SLOT-value {𝓁} ≡ JONG_SLOT
+table-p-JONG_SLOT = refl
+pub table-p-JUNG_SLOT {𝓁} : pronunciation-JUNG_SLOT-value {𝓁} ≡ JUNG_SLOT
+table-p-JUNG_SLOT = refl
+pub table-p-TENSE_KEYS {𝓁} : pronunciation-TENSE_KEYS-value {𝓁} ≡ TENSE_KEYS
+table-p-TENSE_KEYS = refl
+pub table-p-TENSE_VALUES {𝓁} : pronunciation-TENSE_VALUES-value {𝓁} ≡ TENSE_VALUES
+table-p-TENSE_VALUES = refl
+pub table-p-TENSE_JONG {𝓁} : pronunciation-TENSE_JONG-value {𝓁} ≡ TENSE_JONG
+table-p-TENSE_JONG = refl
+pub table-p-STEM_JONG {𝓁} : pronunciation-STEM_JONG-value {𝓁} ≡ STEM_JONG
+table-p-STEM_JONG = refl
+pub table-p-SIMPLIFY_KEYS {𝓁} : pronunciation-SIMPLIFY_KEYS-value {𝓁} ≡ SIMPLIFY_KEYS
+table-p-SIMPLIFY_KEYS = refl
+pub table-p-SIMPLIFY_VALUES {𝓁} : pronunciation-SIMPLIFY_VALUES-value {𝓁} ≡ SIMPLIFY_VALUES
+table-p-SIMPLIFY_VALUES = refl
+pub table-p-SPECIAL_NAME_FRONT {𝓁} : pronunciation-SPECIAL_NAME_FRONT-value {𝓁} ≡ SPECIAL_NAME_FRONT
+table-p-SPECIAL_NAME_FRONT = refl
+pub table-p-SPECIAL_NAME_BACK {𝓁} : pronunciation-SPECIAL_NAME_BACK-value {𝓁} ≡ SPECIAL_NAME_BACK
+table-p-SPECIAL_NAME_BACK = refl
+pub table-p-NAME_FRONT {𝓁} : pronunciation-NAME_FRONT-value {𝓁} ≡ NAME_FRONT
+table-p-NAME_FRONT = refl
+pub table-p-NAME_BACK {𝓁} : pronunciation-NAME_BACK-value {𝓁} ≡ NAME_BACK
+table-p-NAME_BACK = refl
+pub table-p-SPECIAL_SOUND_KEYS {𝓁} : pronunciation-SPECIAL_SOUND_KEYS-value {𝓁} ≡ SPECIAL_SOUND_KEYS
+table-p-SPECIAL_SOUND_KEYS = refl
+pub table-p-SPECIAL_SOUND_VALUES {𝓁} : pronunciation-SPECIAL_SOUND_VALUES-value {𝓁} ≡ SPECIAL_SOUND_VALUES
+table-p-SPECIAL_SOUND_VALUES = refl
+pub table-p-PALATAL_KEYS {𝓁} : pronunciation-PALATAL_KEYS-value {𝓁} ≡ PALATAL_KEYS
+table-p-PALATAL_KEYS = refl
+pub table-p-PALATAL_VALUES {𝓁} : pronunciation-PALATAL_VALUES-value {𝓁} ≡ PALATAL_VALUES
+table-p-PALATAL_VALUES = refl
+pub table-p-NL_VOWELS {𝓁} : pronunciation-NL_VOWELS-value {𝓁} ≡ NL_VOWELS
+table-p-NL_VOWELS = refl
+pub table-p-NL_NEXT_VOWELS {𝓁} : pronunciation-NL_NEXT_VOWELS-value {𝓁} ≡ NL_NEXT_VOWELS
+table-p-NL_NEXT_VOWELS = refl
+pub table-p-NL_TO_N {𝓁} : pronunciation-NL_TO_N-value {𝓁} ≡ NL_TO_N
+table-p-NL_TO_N = refl
+pub table-p-ASSIM_TO_N {𝓁} : pronunciation-ASSIM_TO_N-value {𝓁} ≡ ASSIM_TO_N
+table-p-ASSIM_TO_N = refl
+pub table-p-NASAL_TO_NG {𝓁} : pronunciation-NASAL_TO_NG-value {𝓁} ≡ NASAL_TO_NG
+table-p-NASAL_TO_NG = refl
+pub table-p-NASAL_TO_N {𝓁} : pronunciation-NASAL_TO_N-value {𝓁} ≡ NASAL_TO_N
+table-p-NASAL_TO_N = refl
+pub table-p-NASAL_TO_M {𝓁} : pronunciation-NASAL_TO_M-value {𝓁} ≡ NASAL_TO_M
+table-p-NASAL_TO_M = refl
+pub table-p-H_JONG {𝓁} : pronunciation-H_JONG-value {𝓁} ≡ H_JONG
+table-p-H_JONG = refl
+pub table-p-H_JONG_SOUND_KEYS {𝓁} : pronunciation-H_JONG_SOUND_KEYS-value {𝓁} ≡ H_JONG_SOUND_KEYS
+table-p-H_JONG_SOUND_KEYS = refl
+pub table-p-H_JONG_SOUND_VALUES {𝓁} : pronunciation-H_JONG_SOUND_VALUES-value {𝓁} ≡ H_JONG_SOUND_VALUES
+table-p-H_JONG_SOUND_VALUES = refl
+pub table-p-H_FIRST_KEYS {𝓁} : pronunciation-H_FIRST_KEYS-value {𝓁} ≡ H_FIRST_KEYS
+table-p-H_FIRST_KEYS = refl
+pub table-p-H_FIRST_VALUES {𝓁} : pronunciation-H_FIRST_VALUES-value {𝓁} ≡ H_FIRST_VALUES
+table-p-H_FIRST_VALUES = refl
+pub table-p-H_FIRST_D {𝓁} : pronunciation-H_FIRST_D-value {𝓁} ≡ H_FIRST_D
+table-p-H_FIRST_D = refl
+pub table-p-REPRESENT_KEYS {𝓁} : pronunciation-REPRESENT_KEYS-value {𝓁} ≡ REPRESENT_KEYS
+table-p-REPRESENT_KEYS = refl
+pub table-p-REPRESENT_VALUES {𝓁} : pronunciation-REPRESENT_VALUES-value {𝓁} ≡ REPRESENT_VALUES
+table-p-REPRESENT_VALUES = refl
+pub table-p-EXCEPTION_START {𝓁} : pronunciation-EXCEPTION_START-value {𝓁} ≡ EXCEPTION_START
+table-p-EXCEPTION_START = refl
+pub table-p-EXCEPTION_FROM {𝓁} : pronunciation-EXCEPTION_FROM-value {𝓁} ≡ EXCEPTION_FROM
+table-p-EXCEPTION_FROM = refl
+pub table-p-EXCEPTION_TO {𝓁} : pronunciation-EXCEPTION_TO-value {𝓁} ≡ EXCEPTION_TO
+table-p-EXCEPTION_TO = refl
+pub table-p-ROMAN_CHO_1 {𝓁} : pronunciation-ROMAN_CHO_1-value {𝓁} ≡ ROMAN_CHO_1
+table-p-ROMAN_CHO_1 = refl
+pub table-p-ROMAN_CHO_2 {𝓁} : pronunciation-ROMAN_CHO_2-value {𝓁} ≡ ROMAN_CHO_2
+table-p-ROMAN_CHO_2 = refl
+pub table-p-ROMAN_JUNG_1 {𝓁} : pronunciation-ROMAN_JUNG_1-value {𝓁} ≡ ROMAN_JUNG_1
+table-p-ROMAN_JUNG_1 = refl
+pub table-p-ROMAN_JUNG_2 {𝓁} : pronunciation-ROMAN_JUNG_2-value {𝓁} ≡ ROMAN_JUNG_2
+table-p-ROMAN_JUNG_2 = refl
+pub table-p-ROMAN_JUNG_3 {𝓁} : pronunciation-ROMAN_JUNG_3-value {𝓁} ≡ ROMAN_JUNG_3
+table-p-ROMAN_JUNG_3 = refl
+pub table-p-ROMAN_JONG_DEFINED {𝓁} : pronunciation-ROMAN_JONG_DEFINED-value {𝓁} ≡ ROMAN_JONG_DEFINED
+table-p-ROMAN_JONG_DEFINED = refl
+pub table-p-ROMAN_JONG_1 {𝓁} : pronunciation-ROMAN_JONG_1-value {𝓁} ≡ ROMAN_JONG_1
+table-p-ROMAN_JONG_1 = refl
+pub table-p-ROMAN_JONG_2 {𝓁} : pronunciation-ROMAN_JONG_2-value {𝓁} ≡ ROMAN_JONG_2
+table-p-ROMAN_JONG_2 = refl
+pub table-p-UNDEFINED_TEXT {𝓁} : pronunciation-UNDEFINED_TEXT-value {𝓁} ≡ UNDEFINED_TEXT
+table-p-UNDEFINED_TEXT = refl
+
+-- 뒤에 하나를 더 붙인 목록의 strip_trailing
+pub strip_trailing-snoc : (xs : List ℕ) (x : ℕ)
+    → strip_trailing (xs ++ [ x ]) ≡ cond (eqb x 0) (strip_trailing xs) (xs ++ [ x ])
+strip_trailing-snoc xs x = grind (reverse-append, reverse-cons, reverse-reverse)
+
+-- 정확히 "0" 인가를 길이와 첫 원소로
+pub single_zero : (xs : List ℕ) → is_single_zero xs ≡ (eqb (length xs) 1 && eqb (get_or xs 0 0) 0)
+single_zero [] = grind
+single_zero (_ ∷ []) = grind
+single_zero (_ ∷ (_ ∷ _)) = grind
+
+-- 숫자 목록 끝에 숫자 하나
+pub all_digits-snoc : (xs : List ℕ) (x : ℕ) → all_digits xs → x < 10 → all_digits (xs ++ [ x ])
+all_digits-snoc xs x ok small = grind (get_or-append, get_or-append_right, length-append)
+
+-- 숫자 목록의 앞·뒤를 잘라도 숫자 목록
+pub all_digits-drop : (n : ℕ) (xs : List ℕ) → all_digits xs → all_digits (drop n xs)
+all_digits-drop n xs ok k below = grind (ok (n + k), get_or-drop n xs k 0, length-drop n xs)
+
+pub all_digits-take : (n : ℕ) (xs : List ℕ) → all_digits xs → all_digits (take n xs)
+all_digits-take n xs ok k below = grind (ok k, get_or-take n xs k 0, length-take n xs)
+
+-- 같다고 나오면 길이가 같다
+pub list_eqb-length : (a b : List ℕ) → list_eqb a b ≡ true → length a ≡ length b
+list_eqb-length [] [] _ = refl
+list_eqb-length [] (_ ∷ _) h = grind
+list_eqb-length (_ ∷ _) [] h = grind
+list_eqb-length (x ∷ xs) (y ∷ ys) h = grind (list_eqb-length xs ys)
+
+-- 첫 어절과 나머지
+pub split_spaces-head : (t : List ℕ)
+    → split_spaces t ≡ upto_space t ∷ cond (has_space t) (split_spaces (after_space t)) []
+split_spaces-head [] = refl
+split_spaces-head (c ∷ rest) = grind (split_spaces-head rest)
+
+-- 어절 잇기의 한 걸음
+pub join-step : (hard : Bool) (t : List ℕ)
+    → join_phrases hard (split_spaces t)
+      ≡ cond (has_space t)
+          (opt_append (phrase_out hard (upto_space t)) (opt_cons 32 (join_phrases hard (split_spaces (after_space t)))))
+          (phrase_out hard (upto_space t))
+join-step hard t = grind (split_spaces-head t, split_spaces-head (after_space t))
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc, table-cho, table-jung_front,
+    table-jung_back, table-jong_front, table-jong_back, table-cons_front, table-cons_back,
+    table-cons_to_cho, table-cons_to_jong, table-jong_compat, table-josa_forms, table-letter_last,
+    table-jamo_key, table-key_letter, nz_range-next, take_next, drop_next, drop_of_length-le,
+    table-p-JONG_SLOT, table-p-JUNG_SLOT, table-p-TENSE_KEYS, table-p-TENSE_VALUES, table-p-TENSE_JONG,
+    table-p-STEM_JONG, table-p-SIMPLIFY_KEYS, table-p-SIMPLIFY_VALUES, table-p-SPECIAL_NAME_FRONT,
+    table-p-SPECIAL_NAME_BACK, table-p-NAME_FRONT, table-p-NAME_BACK, table-p-SPECIAL_SOUND_KEYS,
+    table-p-SPECIAL_SOUND_VALUES, table-p-PALATAL_KEYS, table-p-PALATAL_VALUES, table-p-NL_VOWELS,
+    table-p-NL_NEXT_VOWELS, table-p-NL_TO_N, table-p-ASSIM_TO_N, table-p-NASAL_TO_NG, table-p-NASAL_TO_N,
+    table-p-NASAL_TO_M, table-p-H_JONG, table-p-H_JONG_SOUND_KEYS, table-p-H_JONG_SOUND_VALUES,
+    table-p-H_FIRST_KEYS, table-p-H_FIRST_VALUES, table-p-H_FIRST_D, table-p-REPRESENT_KEYS,
+    table-p-REPRESENT_VALUES, table-p-EXCEPTION_START, table-p-EXCEPTION_FROM, table-p-EXCEPTION_TO,
+    table-p-ROMAN_CHO_1, table-p-ROMAN_CHO_2, table-p-ROMAN_JUNG_1, table-p-ROMAN_JUNG_2,
+    table-p-ROMAN_JUNG_3, table-p-ROMAN_JONG_DEFINED, table-p-ROMAN_JONG_1, table-p-ROMAN_JONG_2,
+    table-p-UNDEFINED_TEXT)
+
+-- ── number 모듈의 남은 목표 ──────────────────────────────────────────
+
+
+-- 앞 숫자 목록 take (len - 1) ds 를 i 에서 한 칸 연다.
+pub number-push_amount_int-loop-i-preserved {𝓁} : number-push_amount_int-loop-i-preserved-goal {𝓁}
+number-push_amount_int-loop-i-preserved known =
+  let below : known.loop-i.i < known.len-len.result - 1 = grind_qf in
+  let at : get_elem? (take (known.len-len.result - 1) known.args.ds.now) known.loop-i.i ≡ Some known.element-ds.value =
+    at_take known.args.ds.now (known.len-len.result - 1) known.loop-i.i below ∙ known.element-ds.is in
+  let split = drop_next (take (known.len-len.result - 1) known.args.ds.now) known.loop-i.i at in
+  grind (split, length-drop, length-take_of_le, append_assoc)
+
+pub number-trimmed_len-loop-k-init {𝓁} : number-trimmed_len-loop-k-init-goal {𝓁}
+number-trimmed_len-loop-k-init known = grind (take-length known.args.ds.now)
+
+-- 마지막 칸이 0 이면 잘라도 strip_trailing 은 같다.
+pub number-trimmed_len-loop-k-preserved {𝓁} : number-trimmed_len-loop-k-preserved-goal {𝓁}
+number-trimmed_len-loop-k-preserved known =
+  let e : known.loop-k.k ≡ (known.loop-k.k - 1) + 1 = grind_qf in
+  let step : take known.loop-k.k known.args.ds.now ≡ take (known.loop-k.k - 1) known.args.ds.now ++ [ known.element-ds.value ] =
+    ap (λ n. take n known.args.ds.now) e ∙ take_next known.args.ds.now (known.loop-k.k - 1) known.element-ds.is in
+  grind (step, strip_trailing-snoc (take (known.loop-k.k - 1) known.args.ds.now) known.element-ds.value)
+
+pub number-trimmed_len-returns {𝓁} : number-trimmed_len-returns-goal {𝓁}
+number-trimmed_len-returns known = elim known.not-then-k-gt0.branch [
+    inl way ↦ grind (default_tactic)
+  | inr way ↦
+      let e : known.loop-k.k ≡ (known.loop-k.k - 1) + 1 = grind_qf in
+      let step : take known.loop-k.k known.args.ds.now ≡ take (known.loop-k.k - 1) known.args.ds.now ++ [ way.element-ds.value ] =
+        ap (λ n. take n known.args.ds.now) e ∙ take_next known.args.ds.now (known.loop-k.k - 1) way.element-ds.is in
+      grind (step, strip_trailing-snoc (take (known.loop-k.k - 1) known.args.ds.now) way.element-ds.value)
+  ]
+
+-- 글자 하나를 넘긴다. 숫자면 값이 붙는다.
+pub number-digits_before_dot-loop-i-preserved {𝓁} : number-digits_before_dot-loop-i-preserved-goal {𝓁}
+number-digits_before_dot-loop-i-preserved known = elim known.after-if-c.branch [
+    inl way ↦ grind (default_tactic, drop_next known.args.text.now known.loop-i.i known.element-text.is,
+      all_digits-snoc known.loop-i.out (known.element-text.value - 48) known.loop-i.invariant.1)
+  | inr way ↦ grind (default_tactic, drop_next known.args.text.now known.loop-i.i known.element-text.is)
+  ]
+
+pub number-amount_to_hangul-push_amount_int-requires {𝓁} : number-amount_to_hangul-push_amount_int-requires-goal {𝓁}
+number-amount_to_hangul-push_amount_int-requires known =
+  grind (default_tactic, all_digits-drop known.after-if-len-eq1.start known.digits_before_dot-int_raw.result
+    known.digits_before_dot-int_raw.ensures.digits)
+
+pub number-amount_to_hangul-push_decimals-requires {𝓁} : number-amount_to_hangul-push_decimals-requires-goal {𝓁}
+number-amount_to_hangul-push_decimals-requires known =
+  grind (default_tactic, all_digits-take known.trimmed_len-dec_len.result known.digits_before_dot-dec_raw.result
+    known.digits_before_dot-dec_raw.ensures.digits)
+
+-- ── pronunciation 모듈의 남은 목표 ───────────────────────────────────
+
+-- 키와 값을 한 칸씩 함께 넘긴다.
+pub pronunciation-lookup-loop-i-preserved {𝓁} : pronunciation-lookup-loop-i-preserved-goal {𝓁}
+pronunciation-lookup-loop-i-preserved known =
+  grind (default_tactic, drop_next known.args.keys.now known.loop-i.i known.element-keys.is,
+    drop-eq-get_or-cons known.args.values.now known.loop-i.i 0)
+
+pub pronunciation-list_eq-returns-then-len-len {𝓁} : pronunciation-list_eq-returns-then-len-len-goal {𝓁}
+pronunciation-list_eq-returns-then-len-len known =
+  grind (list_eqb-length known.args.a.now known.args.b.now)
+
+pub pronunciation-phrase_end-loop-i-preserved {𝓁} : pronunciation-phrase_end-loop-i-preserved-goal {𝓁}
+pronunciation-phrase_end-loop-i-preserved known =
+  grind (default_tactic, drop_next known.args.s.now known.loop-i.i known.element-s.is,
+    take_next known.args.s.now known.loop-i.i known.element-s.is)
+
+-- 어절 하나가 실패하면 전체가 None
+pub pronunciation-standardize_pronunciation-returns-then-not-phrase_into {𝓁}
+    : pronunciation-standardize_pronunciation-returns-then-not-phrase_into-goal {𝓁}
+pronunciation-standardize_pronunciation-returns-then-not-phrase_into known =
+  grind (default_tactic, join-step known.args.hard (drop known.loop-start.start known.args.text.now))
+
+-- 어절 하나를 붙이고, 뒤에 어절이 더 있으면 공백도 붙인다.
+pub pronunciation-standardize_pronunciation-loop-start-preserved {𝓁}
+    : pronunciation-standardize_pronunciation-loop-start-preserved-goal {𝓁}
+pronunciation-standardize_pronunciation-loop-start-preserved known =
+  grind (default_tactic, join-step known.args.hard (drop known.loop-start.start known.args.text.now),
+    drop-drop (known.phrase_end-end.result + 1) known.loop-start.start known.args.text.now)

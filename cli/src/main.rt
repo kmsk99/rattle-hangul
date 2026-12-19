@@ -1,0 +1,111 @@
+//! es-hangul 대조용 CLI. 컴파일된 hangul 크레이트를 실제로 돌려 본다.
+//! 입출력과 UTF-8 변환만 여기서 하고(Rust 방언, 증명 대상 아님), 판단은 검증된 `hangul` 크레이트가 한다.
+//!
+//! `hangul-cli text`  : 줄마다 탭으로 나눈 필드 (scripts/e2e_expected.mjs 의 TEXT_FIELDS 순서)
+//! `hangul-cli number`: 줄마다 10진 정수 하나 또는 금액 문자열, 필드는 NUMBER_FIELDS 순서
+//! `None` 은 `<None>`, 정의역 밖이라 부르지 않은 것은 `<->` 로 적는다.
+
+#![dialect(Rust)]
+
+use std::io::{self, BufRead, Write};
+
+fn text(cps: &[u32]) -> String {
+    cps.iter().map(|&c| char::from_u32(c).unwrap_or('\u{FFFD}')).collect()
+}
+
+fn opt(v: Option<Vec<u32>>) -> String {
+    match v {
+        Some(cps) => text(&cps),
+        None => String::from("<None>"),
+    }
+}
+
+fn text_fields(cps: &[u32]) -> Vec<String> {
+    let last = cps.last().copied().unwrap_or(0);
+    let mut f = vec![
+        text(&hangul::disassemble(cps)),
+        text(&hangul::get_choseong(cps)),
+        hangul::has_batchim(last, hangul::Batchim::Any).to_string(),
+        hangul::has_batchim(last, hangul::Batchim::Single).to_string(),
+        hangul::has_batchim(last, hangul::Batchim::Double).to_string(),
+        opt(hangul::combine::assemble(cps)),
+        text(&hangul::combine::remove_last_character(cps)),
+        text(&hangul::combine::get_jungseong(cps)),
+        text(&hangul::combine::get_jongseong(cps)),
+        text(&hangul::keyboard::hangul_to_qwerty(cps)),
+        text(&hangul::keyboard::qwerty_to_alphabet(cps)),
+        opt(hangul::keyboard::qwerty_to_hangul(cps)),
+        opt(hangul::pronunciation::standardize_pronunciation(cps, true)),
+        opt(hangul::pronunciation::standardize_pronunciation(cps, false)),
+        opt(hangul::pronunciation::romanize(cps)),
+    ];
+    f.push(text(&hangul::combine::josa(cps, 0)));
+    f.push(text(&hangul::combine::josa_pick(cps, 0)));
+    f.push(text(&hangul::combine::josa(cps, 1)));
+    f.push(text(&hangul::combine::josa_pick(cps, 1)));
+    f.push(text(&hangul::combine::josa(cps, 2)));
+    f.push(text(&hangul::combine::josa_pick(cps, 2)));
+    f.push(text(&hangul::combine::josa(cps, 3)));
+    f.push(text(&hangul::combine::josa_pick(cps, 3)));
+    f.push(text(&hangul::combine::josa(cps, 4)));
+    f.push(text(&hangul::combine::josa_pick(cps, 4)));
+    f.push(text(&hangul::combine::josa(cps, 5)));
+    f.push(text(&hangul::combine::josa_pick(cps, 5)));
+    f.push(text(&hangul::combine::josa(cps, 6)));
+    f.push(text(&hangul::combine::josa_pick(cps, 6)));
+    f.push(text(&hangul::combine::josa(cps, 7)));
+    f.push(text(&hangul::combine::josa_pick(cps, 7)));
+    f.push(text(&hangul::combine::josa(cps, 8)));
+    f.push(text(&hangul::combine::josa_pick(cps, 8)));
+    f.push(text(&hangul::combine::josa(cps, 9)));
+    f.push(text(&hangul::combine::josa_pick(cps, 9)));
+    f.push(text(&hangul::combine::josa(cps, 10)));
+    f.push(text(&hangul::combine::josa_pick(cps, 10)));
+    f.push(text(&hangul::combine::josa(cps, 11)));
+    f.push(text(&hangul::combine::josa_pick(cps, 11)));
+    f.push(text(&hangul::combine::josa(cps, 12)));
+    f.push(text(&hangul::combine::josa_pick(cps, 12)));
+    f.push(text(&hangul::combine::josa(cps, 13)));
+    f.push(text(&hangul::combine::josa_pick(cps, 13)));
+    f
+}
+
+fn number_fields(line: &str, cps: &[u32]) -> Vec<String> {
+    let mut f = Vec::new();
+    match line.parse::<u64>() {
+        Ok(n) => {
+            f.push(text(&hangul::number::number_to_hangul(n, false)));
+            f.push(text(&hangul::number::number_to_hangul(n, true)));
+            f.push(text(&hangul::number::number_to_hangul_mixed(n, false)));
+            f.push(text(&hangul::number::number_to_hangul_mixed(n, true)));
+            f.push(if n >= 1 { text(&hangul::number::seosusa(n)) } else { String::from("<->") });
+            f.push(if n >= 1 && n <= 30 { text(&hangul::number::days(n as u32)) } else { String::from("<->") });
+            f.push(if n >= 1 && n <= 100 { text(&hangul::number::susa(n as u32, false)) } else { String::from("<->") });
+            f.push(if n >= 1 && n <= 100 { text(&hangul::number::susa(n as u32, true)) } else { String::from("<->") });
+        }
+        Err(_) => {
+            f.push(String::from("<->"));
+            f.push(String::from("<->"));
+            f.push(String::from("<->"));
+            f.push(String::from("<->"));
+            f.push(String::from("<->"));
+            f.push(String::from("<->"));
+            f.push(String::from("<->"));
+            f.push(String::from("<->"));
+        }
+    }
+    f.push(opt(hangul::number::amount_to_hangul(cps)));
+    f
+}
+
+fn main() {
+    let mode = std::env::args().nth(1).unwrap_or_default();
+    let stdin = io::stdin();
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for line in stdin.lock().lines() {
+        let line = line.unwrap();
+        let cps: Vec<u32> = line.chars().map(|c| c as u32).collect();
+        let fields = if mode == "number" { number_fields(&line, &cps) } else { text_fields(&cps) };
+        writeln!(out, "{}", fields.join("\t")).unwrap();
+    }
+}

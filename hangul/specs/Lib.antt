@@ -1,0 +1,11 @@
+-- rattle-hangul 명세 목록. 정의는 각 파일에 있다 (examples/exprc 와 같은 구조).
+-- 음절 공식·자모 표·disassemble·getChoseong·hasBatchim
+pub mod Syllable
+-- assemble·combineCharacter·josa 등 es-hangul core 의 나머지
+pub mod Compose
+-- 한글 ↔ QWERTY
+pub mod Keyboard
+-- 숫자·금액·수사
+pub mod Number
+-- 표준 발음·로마자
+pub mod Pronunciation

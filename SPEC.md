@@ -1,0 +1,120 @@
+# rattle-hangul 명세 초안
+
+es-hangul(toss, MIT, v2.4.0 / 커밋 0ecc91e)을 Rattle로 옮기고, 핵심 성질을
+x86 바이트까지 증명한다. 작성일 2026-12-19. 대상 Rattle 커밋 `3237c149`.
+
+## 설계 원칙
+
+1. **명세는 유니코드, 동작 일치는 테스트.** 정리는 유니코드 한글 음절 공식
+   (U+AC00 + (초성×21 + 중성)×28 + 종성)으로 세운다. es-hangul과 같은 결과를
+   내는지는 JS 원본과 대조 테스트로 확인한다. es-hangul의 세부 동작은 명세가 아니다.
+2. **두 층.** Rattle 표준 라이브러리는 대부분 기능 계약이 없다(GUIDE "What is
+   missing": 반복자가 무엇을 내놓는지에 기대는 증명 불가). 그래서
+   - 핵심 층: 코드포인트 `u32` 슬라이스 위의 순수 함수. 계약·증명은 여기서 한다.
+   - 바깥 층: UTF-8 ↔ 코드포인트 변환. 직접 작성하고 따로 증명하거나, 1차에서는 신뢰 경계로 둔다.
+3. **FFI 없음.** 외부 C 호출이 들어가면 정리가 실행 파일을 덮지 못한다.
+
+## 1차 범위 (core · keyboard · number)
+
+| 함수 | 증명할 성질 (초안) |
+|---|---|
+| `compose(cho, jung, jong)` / `decompose(syllable)` | 음절 범위(가–힣) 안에서 서로 역함수. 11,172개 전부에 대한 전단사 |
+| `has_batchim(c, only)` | 종성 인덱스 ≠ 0 과 동치, 홑/겹받침 구분이 표와 일치 |
+| `get_choseong(s)` | 출력 길이 = 완성형 음절·자음 수, 각 출력이 해당 음절의 초성 |
+| `disassemble(s)` / `assemble(parts)` | **완성형 음절만으로 된 문자열이면 `assemble(disassemble(s)) == s`** |
+| `josa(word, pair)` | 받침 유무(및 ㄹ 받침 예외: 으로/로)에 따라서만 고른다 |
+| `convert_hangul_to_qwerty` / `convert_qwerty_to_hangul` | 완성형 음절 문자열에서 왕복 시 원래대로 |
+| `number_to_hangul(n)` | 결과가 단사(서로 다른 수 → 서로 다른 문자열), 범위 안 전부 정의됨 |
+
+`pronunciation`(romanize · standardizePronunciation)은 표준 발음법 예외가 많아 1차에서 뺀다.
+
+## 확인된 사실
+
+- **왕복 정리는 조건이 필요하다.** 낱자가 섞이면 깨진다: `"ㅗㅏ"` → 재조합 `"ㅘ"`,
+  `"으ㅣ"` → `"의"`. es-hangul의 탐욕적 조합 때문이다.
+- **완성형 음절만이면 반례 0건** (es-hangul 2.4.0 실물, 2026-12-19):
+  단일 음절 11,172개 전수, 두 음절 쌍 17,830,512개(둘째 음절은 7개 간격 표본). 검사 스크립트는 `scripts/`로 옮길 것.
+
+## 코드 현황 (2026-12-19, `bazel build //hangul:hangul` 통과 — 모든 함수의 계약이 증명됨)
+
+증명은 원격 x86-64 Linux 빌드 머신에서 돌렸다. 공리·`proved = False`·미증명 표시는 없다. 각 모듈은 일부러 코드를 깨뜨려
+검사기가 거부하는지 확인했다(뮤테이션 시험).
+
+### 증명하며 바꾼 것 (동작은 es-hangul 대조 불일치 0 그대로)
+
+- `qwerty_to_hangul` 은 `Option` 을 돌려준다. 조합에 실패하면(es-hangul 은 예외) `None`.
+- 표 상수는 `pub const` 이고, 명세에는 같은 표를 10진 목록으로 적은 뒤 `proofs/Lib.antt` 에서 `refl` 로
+  같음을 보인다(명세에서 `types` 의 상수를 이름으로 가져올 수 없어서). 발음 모듈의 표 43개도 이렇게 옮겼다.
+- 명세의 `form`(조사)은 같은 값을 내는 `nz_range` 로 다시 적었다.
+- 루프가 긴 함수는 명세의 구조대로 작은 함수로 나눴다: 금액 읽기(`digits_before_dot`·`after_first_dot`·
+  `leading_zeros`·`trimmed_len`·`push_amount_step`), 발음(`index_in`·`split_syllables`·`process_all`·
+  `phrase_end`·`list_eq`·`exception_word`·로마자 도우미들).
+- `push_decimals`·`push_amount_step` 은 숫자가 10 미만일 때만 표를 읽는다. `requires` 로 이미 막힌 경우라
+  동작은 같고, 증명에서 범위 사실을 끌어올 필요가 없어졌다.
+
+es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty` 는 원본에 구현이 없어 제외).
+
+| 모듈 | 파일 | 함수 |
+|---|---|---|
+| 음절 | `src/lib.rt`, `specs/Syllable.antt` | is_syllable, compose, decompose, has_batchim, disassemble, get_choseong, is_js_space |
+| 조합 | `src/combine.rt`, `specs/Compose.antt` | assemble, combine_character, combine_vowels, can_be_*, get_jungseong, get_jongseong, remove_last_character, josa, josa_pick |
+| 키보드 | `src/keyboard.rt`, `specs/Keyboard.antt` | hangul_to_qwerty, qwerty_to_alphabet, qwerty_to_hangul |
+| 숫자 | `src/number.rt`, `specs/Number.antt` | number_to_hangul(_mixed), amount_to_hangul, days, susa, seosusa |
+| 발음 | `src/pronunciation.rt`, `specs/Pronunciation.antt` | standardize_pronunciation (규칙별 함수), romanize |
+
+루프 불변식은 `proofs/Invariants.antt` 하나에 모았다 (exprc 이름 규칙: 모듈 m 의 함수 f 는 `m-f`).
+
+### 증명된 것과 아닌 것 (2026-12-19 조정자 확인)
+
+- **증명됨**: `hangul` 크레이트의 모든 함수가 각자의 AnTT 명세와 같은 값을 내고, 패닉·오버플로 없이 끝난다(`#![total]`).
+  `proved = False`·axiom·`unproved`·`#[partial]`·`unsafe` 없음. `bazel build //hangul:hangul` 통과.
+  일부러 틀린 코드(lib.rt `has_batchim`, number.rt `push_amount_step`)는 빌드가 거부했다.
+- **증명 안 됨**: 아래 "정리 후보"의 왕복·단사 정리 전부. 실행 파일 바이트에 대한 정리도 아직 없다 —
+  정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
+- **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
+  "표준 발음법대로"를 뜻하지 않는다.
+
+### 실제 바이너리 대조 (`scripts/e2e.mjs`, 컴파일된 `//cli:hangul_cli` vs es-hangul, 불일치 0)
+
+x86-64 Linux 에서 빌드한 Rattle 바이너리를 직접 돌렸다. 텍스트 30,000줄 × 43필드(disassemble·getChoseong·hasBatchim 3종·
+assemble·removeLastCharacter·getJungseong·getJongseong·keyboard 3종·발음 2종·romanize·josa/pick 14종),
+숫자 42,001줄 × 9필드(numberToHangul·Mixed 각 2종·seosusa·days·susa 2종·amountToHangul) 전부 일치.
+입력이 2^53 이상이면 es-hangul 이 부동소수점으로 틀리므로(…2,444 → …2,450) 대조 입력은 그 아래로 제한했다.
+
+### 로직 대조 (`scripts/check_all.sh`, 파이썬 미러 vs es-hangul 실물, 전부 불일치 0)
+
+| 대상 | 표본 |
+|---|---|
+| disassemble·getChoseong·hasBatchim | BMP 74,675자 전수 |
+| assemble·josa 등 core | 음절×자모 전 쌍, 자모 전 쌍, 무작위 20만 줄 등 약 77만 + josa 15.7만 + 명세 문장 직역 대조 108만 |
+| keyboard | BMP 63,488자 + 무작위 20만 줄 |
+| number | 0..1,000,000 전수 + 무작위 u64 25만, 금액 문자열 25만 |
+| pronunciation | 단일 음절 전수, 받침 음절×초중성 430만, 무작위 40만 (×3 출력) |
+
+### es-hangul 과 일부러 다른 곳
+
+- 예외(throw) 대신 `None`: assemble 빈 입력·`ㅘㄱ` 류, combineCharacter 불가 조합, 발음 변환 불가 입력, 금액 80자리 초과.
+- `combineCharacter('ㄱ','ㅘ')` 가 U+ABE4 를 내는 원본 버그(이중모음 낱자를 중성으로 받을 때) → 올바른 음절. 원본에 수정 PR #407 이 열려 있다.
+- BMP 밖 글자의 removeLastCharacter: 원본은 UTF-16 반쪽만 지움 → 글자 하나를 지움.
+- 2^53 넘는 수: 원본은 부동소수점으로 반올림 → 정확한 u64 로 읽음.
+- 발음의 예외 단어 표: 원본은 `"constructor"` 같은 입력에서 객체 프로토타입을 건드림 → 평범한 글자.
+
+### 원본 동작을 그대로 옮긴 특이점
+
+- getChoseong 의 NFD 정규화: U+2000·U+2001 → U+2002·U+2003.
+- amountToHangul(1000) = "일천" 이지만 numberToHangul(1000) = "천".
+- 발음 규칙 16항이 UTF-16 위치로 음절 쌍을 찾아 앞에 비한글이 있으면 어긋남, ㅟ 가 ㄴ/ㄹ 첨가 모음 목록에서 맞지 않음, romanize 의 `"undefined"` 출력.
+
+### 정리 후보 (문장만, es-hangul 실물로 반례 0 확인)
+
+- `decompose (compose a b c) = (a, b, c)`, compose 단사.
+- 완성형 음절 문자열 s: `assemble (disassemble s) = s` (1,783만 쌍).
+- 완성형 음절 문자열 s: `qwerty_to_hangul (hangul_to_qwerty s) = s` (201만).
+- number_to_hangul 단사 (115만).
+
+## Open question
+
+- 왕복 정리의 정확한 성립 조건: 완성형 음절 + 공백·비한글 문자까지 넓혀도 성립하는가? 낱자 포함 시 어떤 조건이면 성립하는가?
+- Rattle에 `char` 타입과 UTF-8 슬라이스 경계 계약이 어디까지 있는가 (`&a[i..j]`는 문자 경계 조건만 있음).
+- 겹받침 뒤 모음 연음(`닭` + `ㅣ` → `달기`)을 명세에 넣을지, es-hangul 호환 테스트로만 둘지.
+- AnTT 단계 한계: 11,172개 전수 정리를 계산으로 증명할 때 step limit에 걸리는가.

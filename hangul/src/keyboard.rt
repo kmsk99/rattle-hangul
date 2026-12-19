@@ -1,0 +1,89 @@
+//! es-hangul `keyboard`: 두벌식 자판과 QWERTY 사이의 변환.
+//!
+//! - `hangul_to_qwerty`  = es-hangul `convertHangulToQwerty`
+//! - `qwerty_to_alphabet` = es-hangul `convertQwertyToAlphabet`
+//! - `qwerty_to_hangul`  = es-hangul `convertQwertyToHangul`
+//!
+//! es-hangul 2.4.0 의 `convertAlphabetToQwerty` 는 내보내지 않는 빈 파일이라 옮기지 않는다.
+//! 모든 함수는 코드포인트(`u32`) 위에서 동작한다.
+
+ghost { from Rattle.hangul.specs.Keyboard use key_of as spec_key_of, letter_of as spec_letter_of, keys, letters, qwerty_to_hangul as spec_qwerty_to_hangul };
+ghost { from Rattle.hangul.specs.Syllable use disassemble as spec_disassemble };
+ghost { from Rattle.hangul.specs.Compose use assemble as spec_assemble };
+
+/// 호환 자모 'ㄱ'(U+3131)부터 'ㅣ'(U+3163)까지 51자의 QWERTY 키. 0 은 자판에 없는 자모(겹자모).
+pub const JAMO_KEY: [u32; 51] = [
+    0x72, 0x52, 0, 0x73, 0, 0, 0x65, 0x45, 0x66, 0, 0, 0, 0, 0, 0, 0, 0x61, 0x71, 0x51, 0, 0x74, 0x54, 0x64, 0x77,
+    0x57, 0x63, 0x7A, 0x78, 0x76, 0x67, 0x6B, 0x6F, 0x69, 0x4F, 0x6A, 0x70, 0x75, 0x50, 0x68, 0, 0, 0, 0x79, 0x6E,
+    0, 0, 0, 0x62, 0x6D, 0, 0x6C,
+];
+
+/// ASCII 'A'(0x41)부터 'z'(0x7A)까지 58자의 두벌식 자모. 0 은 글자가 아닌 것([ \ ] ^ _ `).
+/// 대문자는 Shift 가 쌍자음·ㅒ·ㅖ 를 내는 Q W E R T O P 만 소문자와 다르다.
+pub const KEY_LETTER: [u32; 58] = [
+    0x3141, 0x3160, 0x314A, 0x3147, 0x3138, 0x3139, 0x314E, 0x3157, 0x3151, 0x3153, 0x314F, 0x3163, 0x3161,
+    0x315C, 0x3152, 0x3156, 0x3143, 0x3132, 0x3134, 0x3146, 0x3155, 0x314D, 0x3149, 0x314C, 0x315B, 0x314B, 0, 0,
+    0, 0, 0, 0, 0x3141, 0x3160, 0x314A, 0x3147, 0x3137, 0x3139, 0x314E, 0x3157, 0x3151, 0x3153, 0x314F, 0x3163,
+    0x3161, 0x315C, 0x3150, 0x3154, 0x3142, 0x3131, 0x3134, 0x3145, 0x3155, 0x314D, 0x3148, 0x314C, 0x315B, 0x314B,
+];
+
+/// 자모 하나의 QWERTY 키. 자판에 없으면 그대로 둔다.
+pub fn key_of(c: u32) -> u32
+    ensures { result ≡ spec_key_of c }
+{
+    if 0x3131 <= c && c <= 0x3163 {
+        let k = JAMO_KEY[(c - 0x3131) as usize];
+        if k != 0 {
+            return k;
+        }
+    }
+    c
+}
+
+/// QWERTY 키 하나의 자모. 글자 키가 아니면 그대로 둔다.
+pub fn letter_of(c: u32) -> u32
+    ensures { result ≡ spec_letter_of c }
+{
+    if 0x41 <= c && c <= 0x7A {
+        let j = KEY_LETTER[(c - 0x41) as usize];
+        if j != 0 {
+            return j;
+        }
+    }
+    c
+}
+
+/// es-hangul `convertHangulToQwerty`: 홑자모로 푼 뒤 자모마다 키로 바꾼다.
+pub fn hangul_to_qwerty(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ keys (spec_disassemble text.now) }
+{
+    let jamo = crate::disassemble(text);
+    let mut out = Vec::new();
+    for &c in jamo.as_slice() {
+        out.push(key_of(c));
+    }
+    out
+}
+
+/// es-hangul `convertQwertyToAlphabet`: 키마다 자모로 바꾼다. 조합하지 않는다.
+pub fn qwerty_to_alphabet(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ letters text.now }
+{
+    let mut out = Vec::new();
+    for &c in text {
+        out.push(letter_of(c));
+    }
+    out
+}
+
+/// es-hangul `convertQwertyToHangul`: 키를 자모로 바꾼 뒤 조합한다. 빈 입력은 빈 결과.
+/// es-hangul 이 throw 하는 입력(예: `hkr` → ㅗ ㅏ ㄱ, 겹모음 낱자 뒤 받침 자음)은 `None`.
+pub fn qwerty_to_hangul(text: &[u32]) -> Option<Vec<u32>>
+    ensures { result ≡ spec_qwerty_to_hangul text.now }
+{
+    if text.len() == 0 {
+        return Some(Vec::new());
+    }
+    let alphabet = qwerty_to_alphabet(text);
+    crate::combine::assemble(alphabet.as_slice())
+}

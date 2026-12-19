@@ -1,0 +1,593 @@
+//! es-hangul `core` 의 나머지: assemble, combineCharacter, combineVowels, canBe*,
+//! getJungseong, getJongseong, removeLastCharacter, josa (+ josa.pick).
+//!
+//! 글자는 모두 유니코드 코드포인트(`u32`)다. 계약은 `specs/Compose.antt` 로 말한다.
+//! es-hangul 이 throw 하는 입력은 `None` 으로 돌려준다 (assemble, combine_character).
+//! es-hangul 과 일부러 다르게 한 곳은 `specs/Compose.antt` 머리말에 적었다.
+
+use crate::{
+    compose, decompose, disassemble, is_js_space, is_syllable, CHOSEONG, CONSONANT_FIRST, CONSONANT_LAST, CONS_BACK,
+    CONS_FRONT, JONG_BACK, JONG_FRONT, JUNG_BACK, JUNG_FRONT, VOWEL_FIRST, VOWEL_LAST,
+};
+
+ghost { from native.List use get_or };
+ghost { from Rattle.hangul.specs.Compose use letter_last as spec_letter_last, is_jamo as spec_is_jamo, jong_of as spec_jong_of, vowel_pair as spec_vowel_pair, jong_pair as spec_jong_pair, can_be_choseong as spec_can_be_choseong, can_be_jungseong as spec_can_be_jungseong, can_be_jongseong as spec_can_be_jongseong, combine_character as spec_combine_character, combine_vowels as spec_combine_vowels, encode as spec_encode, pair_step as spec_pair_step, assemble as spec_assemble, encode1 as spec_encode1, shorten as spec_shorten, remove_last_character as spec_remove_last_character, jungseongs as spec_jungseongs, jongseongs as spec_jongseongs, form as spec_form, pick_for as spec_pick_for, pick_index as spec_pick_index, all_capitals as spec_all_capitals, josa as spec_josa };
+ghost { from Rattle.hangul.specs.Syllable use is_vowel as spec_is_vowel, is_consonant as spec_is_consonant, is_syllable as spec_is_syllable };
+
+// ── 표 ──────────────────────────────────────────────────────────────────
+
+/// 호환 자음 30개(ㄱ..ㅎ) → 초성 번호. 초성이 될 수 없으면(겹자음) 19.
+pub const CONS_TO_CHO: [u32; 30] = [
+    0, 1, 19, 2, 19, 19, 3, 4, 5, 19, 19, 19, 19, 19, 19, 19, 6, 7, 8, 19, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+];
+
+/// 호환 자음 30개 → 종성 번호. 홑받침이 될 수 없으면(ㄸ ㅃ ㅉ, 겹자음 낱자) 0.
+/// es-hangul `canBeJongseong('ㄳ')` 이 false 인 것과 같다 (겹받침은 'ㄱㅅ' 처럼 두 글자로만 받는다).
+pub const CONS_TO_JONG: [u32; 30] = [
+    1, 2, 0, 4, 0, 0, 7, 0, 8, 0, 0, 0, 0, 0, 0, 0, 16, 17, 0, 0, 19, 20, 21, 22, 0, 23, 24, 25, 26, 27,
+];
+
+/// 종성 번호 → 호환 자모 (겹받침은 겹자모 한 글자). 0 은 없음.
+pub const JONG_COMPAT: [u32; 28] = [
+    0, 0x3131, 0x3132, 0x3133, 0x3134, 0x3135, 0x3136, 0x3137, 0x3139, 0x313A, 0x313B, 0x313C, 0x313D, 0x313E,
+    0x313F, 0x3140, 0x3141, 0x3142, 0x3144, 0x3145, 0x3146, 0x3147, 0x3148, 0x314A, 0x314B, 0x314C, 0x314D, 0x314E,
+];
+
+/// 조사 14쌍의 두 꼴. 꼴 하나에 4칸, 뒤쪽 0 은 비어 있음. 쌍 k 의 앞 꼴은 8k, 뒤 꼴은 8k+4.
+pub const JOSA_FORMS: [u32; 112] = [
+    0xC774, 0, 0, 0, 0xAC00, 0, 0, 0, // 이/가
+    0xC744, 0, 0, 0, 0xB97C, 0, 0, 0, // 을/를
+    0xC740, 0, 0, 0, 0xB294, 0, 0, 0, // 은/는
+    0xC73C, 0xB85C, 0, 0, 0xB85C, 0, 0, 0, // 으로/로
+    0xC640, 0, 0, 0, 0xACFC, 0, 0, 0, // 와/과
+    0xC774, 0xB098, 0, 0, 0xB098, 0, 0, 0, // 이나/나
+    0xC774, 0xB780, 0, 0, 0xB780, 0, 0, 0, // 이란/란
+    0xC544, 0, 0, 0, 0xC57C, 0, 0, 0, // 아/야
+    0xC774, 0xB791, 0, 0, 0xB791, 0, 0, 0, // 이랑/랑
+    0xC774, 0xC5D0, 0xC694, 0, 0xC608, 0xC694, 0, 0, // 이에요/예요
+    0xC73C, 0xB85C, 0xC11C, 0, 0xB85C, 0xC11C, 0, 0, // 으로서/로서
+    0xC73C, 0xB85C, 0xC368, 0, 0xB85C, 0xC368, 0, 0, // 으로써/로써
+    0xC73C, 0xB85C, 0xBD80, 0xD130, 0xB85C, 0xBD80, 0xD130, 0, // 으로부터/로부터
+    0xC774, 0xB77C, 0, 0, 0xB77C, 0, 0, 0, // 이라/라
+];
+
+/// A..Z 를 한국어로 읽은 소리의 마지막 음절 (에이→이, 에프→프, 엘, …). es-hangul `ALPHABET_TO_KOREAN`.
+pub const LETTER_LAST: [u32; 26] = [
+    0xC774, 0xBE44, 0xC528, 0xB514, 0xC774, 0xD504, 0xC9C0, 0xCE58, 0xC774, 0xC774, 0xC774, 0xC5D8, 0xC5E0,
+    0xC5D4, 0xC624, 0xD53C, 0xD050, 0xC54C, 0xC2A4, 0xD2F0, 0xC720, 0xC774, 0xC720, 0xC2A4, 0xC774, 0xC9C0,
+];
+
+// ── 조사 번호 ───────────────────────────────────────────────────────────
+// 계약을 단순하게 하려고 열거형 대신 번호를 쓴다. `josa`·`josa_pick` 은 `kind < 14` 를 요구한다.
+
+pub const JOSA_I_GA: u32 = 0;
+pub const JOSA_EUL_REUL: u32 = 1;
+pub const JOSA_EUN_NEUN: u32 = 2;
+pub const JOSA_EURO_RO: u32 = 3;
+pub const JOSA_WA_GWA: u32 = 4;
+pub const JOSA_INA_NA: u32 = 5;
+pub const JOSA_IRAN_RAN: u32 = 6;
+pub const JOSA_A_YA: u32 = 7;
+pub const JOSA_IRANG_RANG: u32 = 8;
+pub const JOSA_IEYO_YEYO: u32 = 9;
+pub const JOSA_EUROSEO_ROSEO: u32 = 10;
+pub const JOSA_EUROSSEO_ROSSEO: u32 = 11;
+pub const JOSA_EUROBUTEO_ROBUTEO: u32 = 12;
+pub const JOSA_IRA_RA: u32 = 13;
+
+// ── 자모 분류 ───────────────────────────────────────────────────────────
+
+/// 호환 자모(ㄱ..ㅣ, U+3131..U+3163)인가. es-hangul `isHangulAlphabet`.
+pub fn is_jamo(c: u32) -> bool
+    ensures { result ≡ spec_is_jamo c }
+{
+    CONSONANT_FIRST <= c && c <= VOWEL_LAST
+}
+
+fn is_vowel(c: u32) -> bool
+    ensures { result ≡ spec_is_vowel c }
+{
+    VOWEL_FIRST <= c && c <= VOWEL_LAST
+}
+
+fn is_consonant(c: u32) -> bool
+    ensures { result ≡ spec_is_consonant c }
+{
+    CONSONANT_FIRST <= c && c <= CONSONANT_LAST
+}
+
+/// 호환 자모 `c` 를 홑받침으로 쓸 때의 종성 번호. 쓸 수 없으면 0.
+fn jong_of(c: u32) -> u32
+    ensures { result ≡ spec_jong_of c }
+    ensures small { result < 28 }
+{
+    if is_consonant(c) {
+        CONS_TO_JONG[(c - CONSONANT_FIRST) as usize]
+    } else {
+        0
+    }
+}
+
+/// 홑모음 번호 두 개가 겹모음이 되면 그 번호, 아니면 21.
+fn vowel_pair(a: u32, b: u32) -> u32
+    ensures { result ≡ spec_vowel_pair a b }
+    ensures small { result ≤ 21 }
+{
+    if a == 8 {
+        if b == 0 {
+            9
+        } else if b == 1 {
+            10
+        } else if b == 20 {
+            11
+        } else {
+            21
+        }
+    } else if a == 13 {
+        if b == 4 {
+            14
+        } else if b == 5 {
+            15
+        } else if b == 20 {
+            16
+        } else {
+            21
+        }
+    } else if a == 18 && b == 20 {
+        19
+    } else {
+        21
+    }
+}
+
+/// 홑받침 번호 두 개가 겹받침이 되면 그 번호, 아니면 0.
+fn jong_pair(a: u32, b: u32) -> u32
+    ensures { result ≡ spec_jong_pair a b }
+    ensures small { result < 28 }
+{
+    if a == 1 && b == 19 {
+        3
+    } else if a == 4 {
+        if b == 22 {
+            5
+        } else if b == 27 {
+            6
+        } else {
+            0
+        }
+    } else if a == 8 {
+        if b == 1 {
+            9
+        } else if b == 16 {
+            10
+        } else if b == 17 {
+            11
+        } else if b == 19 {
+            12
+        } else if b == 25 {
+            13
+        } else if b == 26 {
+            14
+        } else if b == 27 {
+            15
+        } else {
+            0
+        }
+    } else if a == 17 && b == 19 {
+        18
+    } else {
+        0
+    }
+}
+
+// ── canBe* ──────────────────────────────────────────────────────────────
+
+/// es-hangul `canBeChoseong`: 홑자음 19개 중 하나인 한 글자.
+pub fn can_be_choseong(s: &[u32]) -> bool
+    ensures { result ≡ spec_can_be_choseong s.now }
+{
+    s.len() == 1 && is_consonant(s[0]) && CONS_TO_CHO[(s[0] - CONSONANT_FIRST) as usize] != 19
+}
+
+/// es-hangul `canBeJungseong`: 모음 한 글자(겹모음 글자 포함), 또는 겹모음을 이루는 홑모음 두 글자.
+pub fn can_be_jungseong(s: &[u32]) -> bool
+    ensures { result ≡ spec_can_be_jungseong s.now }
+{
+    if s.len() == 1 {
+        is_vowel(s[0])
+    } else if s.len() == 2 {
+        is_vowel(s[0]) && is_vowel(s[1]) && vowel_pair(s[0] - VOWEL_FIRST, s[1] - VOWEL_FIRST) != 21
+    } else {
+        false
+    }
+}
+
+/// es-hangul `canBeJongseong`: 빈 문자열, 홑받침 한 글자, 또는 겹받침을 이루는 홑자음 두 글자.
+/// 겹자음 한 글자('ㄳ')는 받지 않는다 — es-hangul 과 같다.
+pub fn can_be_jongseong(s: &[u32]) -> bool
+    ensures { result ≡ spec_can_be_jongseong s.now }
+{
+    if s.len() == 0 {
+        true
+    } else if s.len() == 1 {
+        jong_of(s[0]) != 0
+    } else if s.len() == 2 {
+        jong_pair(jong_of(s[0]), jong_of(s[1])) != 0
+    } else {
+        false
+    }
+}
+
+// ── combineCharacter · combineVowels ───────────────────────────────────
+
+/// es-hangul `combineCharacter`. 조합할 수 없으면 `None` (es-hangul 은 throw).
+/// 다른 점: 중성에 겹모음 한 글자('ㅘ')를 주면 es-hangul 은 엉뚱한 글자(번호 -1)를 내지만 여기선 바른 음절을 낸다.
+pub fn combine_character(cho: &[u32], jung: &[u32], jong: &[u32]) -> Option<u32>
+    ensures { result ≡ spec_combine_character cho.now jung.now jong.now }
+{
+    if !can_be_choseong(cho) || !can_be_jungseong(jung) || !can_be_jongseong(jong) {
+        return None;
+    }
+    let l = CONS_TO_CHO[(cho[0] - CONSONANT_FIRST) as usize];
+    let v = if jung.len() == 1 {
+        jung[0] - VOWEL_FIRST
+    } else {
+        vowel_pair(jung[0] - VOWEL_FIRST, jung[1] - VOWEL_FIRST)
+    };
+    let t = if jong.len() == 0 {
+        0
+    } else if jong.len() == 1 {
+        jong_of(jong[0])
+    } else {
+        jong_pair(jong_of(jong[0]), jong_of(jong[1]))
+    };
+    Some(compose(l, v, t))
+}
+
+/// es-hangul `combineVowels`: 둘을 이은 것이 겹모음을 이루는 홑모음 두 글자면 그 겹모음, 아니면 이은 그대로.
+pub fn combine_vowels(a: &[u32], b: &[u32]) -> Vec<u32>
+    ensures { result ≡ spec_combine_vowels a.now b.now }
+{
+    let mut joined = Vec::new();
+    for &x in a {
+        joined.push(x);
+    }
+    for &y in b {
+        joined.push(y);
+    }
+    if joined.len() == 2 && is_vowel(joined[0]) && is_vowel(joined[1]) {
+        let p = vowel_pair(joined[0] - VOWEL_FIRST, joined[1] - VOWEL_FIRST);
+        if p != 21 {
+            let mut one = Vec::new();
+            one.push(VOWEL_FIRST + p);
+            return one;
+        }
+    }
+    joined
+}
+
+// ── assemble ────────────────────────────────────────────────────────────
+
+/// es-hangul `binaryAssembleCharacters(s, j)` 의 결과를 (글자 수, 첫 글자, 둘째 글자)로 낸다.
+/// 글자 수 0 은 es-hangul 이 throw 하는 경우다 (겹모음 낱자 뒤에 받침이 될 자음).
+/// `s` 는 음절이나 호환 자모, `j` 는 호환 자모여야 한다.
+fn assemble_pair(s: u32, j: u32) -> (u32, u32, u32)
+    requires { (spec_is_syllable s || spec_is_jamo s) ≡ true × spec_is_jamo j ≡ true }
+    ensures { spec_encode result.0 result.1 result.2 ≡ spec_pair_step s j }
+{
+    if is_syllable(s) {
+        let (l, v, t) = decompose(s);
+        if t != 0 {
+            if is_vowel(j) {
+                // 연음: 마지막 받침 자모를 떼어 다음 음절의 초성으로 (깎 + ㅏ → 까까, 닭 + ㅣ → 달기)
+                let back = JONG_BACK[t as usize];
+                let front = JONG_FRONT[t as usize];
+                let (last, rest) = if back != 0 { (back, jong_of(front)) } else { (front, 0) };
+                let first = compose(l, v, rest);
+                let second = compose(CONS_TO_CHO[(last - CONSONANT_FIRST) as usize], j - VOWEL_FIRST, 0);
+                return (2, first, second);
+            }
+            // 홑받침 + 자음 → 겹받침 (갑 + ㅅ → 값)
+            if JONG_BACK[t as usize] == 0 {
+                let pair = jong_pair(t, jong_of(j));
+                if pair != 0 {
+                    return (1, compose(l, v, pair), 0);
+                }
+            }
+            return (2, s, j);
+        }
+        if is_vowel(j) {
+            // 고 + ㅏ → 과
+            let p = vowel_pair(v, j - VOWEL_FIRST);
+            if p != 21 {
+                return (1, compose(l, p, 0), 0);
+            }
+        } else {
+            // 가 + ㅇ → 강
+            let jj = jong_of(j);
+            if jj != 0 {
+                return (1, compose(l, v, jj), 0);
+            }
+        }
+        return (2, s, j);
+    }
+    if is_vowel(s) {
+        let v = s - VOWEL_FIRST;
+        if JUNG_BACK[v as usize] != 0 {
+            // 겹모음 낱자 + 받침이 될 자음: es-hangul 은 초성 자리에 모음을 넣다 throw 한다.
+            if jong_of(j) != 0 {
+                return (0, 0, 0);
+            }
+            return (2, s, j);
+        }
+        if is_vowel(j) {
+            // ㅗ + ㅏ → ㅘ
+            let p = vowel_pair(v, j - VOWEL_FIRST);
+            if p != 21 {
+                return (1, VOWEL_FIRST + p, 0);
+            }
+        }
+        return (2, s, j);
+    }
+    // 자음 낱자 s
+    let i = s - CONSONANT_FIRST;
+    if is_vowel(j) {
+        let back = CONS_BACK[i as usize];
+        if back == 0 {
+            // ㄱ + ㅏ → 가
+            return (1, compose(CONS_TO_CHO[i as usize], j - VOWEL_FIRST, 0), 0);
+        }
+        // 겹자음 낱자 + 모음 (assemble 에서는 생기지 않는다): ㄳ + ㅏ → ㄱ사
+        let second = compose(CONS_TO_CHO[(back - CONSONANT_FIRST) as usize], j - VOWEL_FIRST, 0);
+        return (2, CONS_FRONT[i as usize], second);
+    }
+    (2, s, j)
+}
+
+/// es-hangul `assemble(fragments)`: 조각들을 이어 붙인 `text` 를 홑자모로 푼 뒤 앞에서부터 차례로 조합한다.
+/// es-hangul 이 throw 하는 경우(빈 입력, 겹모음 낱자 뒤 받침 자음)는 `None`.
+pub fn assemble(text: &[u32]) -> Option<Vec<u32>>
+    ensures { result ≡ spec_assemble text.now }
+{
+    let parts = disassemble(text);
+    let n = parts.len();
+    if n == 0 {
+        return None;
+    }
+    // 확정된 글자들(done)과 아직 바뀔 수 있는 마지막 글자(last). es-hangul 의 누적 문자열 = done ++ [last].
+    let mut done = Vec::new();
+    let mut last = parts[0];
+    for i in 1..n {
+        let next = parts[i];
+        if (is_syllable(last) || is_jamo(last)) && is_jamo(next) {
+            let (count, a, b) = assemble_pair(last, next);
+            if count == 0 {
+                return None;
+            }
+            if count == 1 {
+                last = a;
+            } else {
+                done.push(a);
+                last = b;
+            }
+        } else {
+            done.push(last);
+            last = next;
+        }
+    }
+    done.push(last);
+    Some(done)
+}
+
+// ── removeLastCharacter ────────────────────────────────────────────────
+
+/// 글자 하나에서 마지막 홑자모를 뗀 것. (글자 수, 글자)로, 글자 수는 0 이나 1.
+fn shorten(c: u32) -> (u32, u32)
+    ensures { spec_encode1 result.0 result.1 ≡ spec_shorten c }
+    ensures small { result.0 ≤ 1 }
+{
+    if is_syllable(c) {
+        let (l, v, t) = decompose(c);
+        if t != 0 {
+            // 값 → 갑, 각 → 가
+            let rest = if JONG_BACK[t as usize] != 0 { jong_of(JONG_FRONT[t as usize]) } else { 0 };
+            return (1, compose(l, v, rest));
+        }
+        if JUNG_BACK[v as usize] != 0 {
+            // 과 → 고
+            return (1, compose(l, JUNG_FRONT[v as usize] - VOWEL_FIRST, 0));
+        }
+        // 가 → ㄱ
+        return (1, CHOSEONG[l as usize]);
+    }
+    if is_consonant(c) {
+        let i = (c - CONSONANT_FIRST) as usize;
+        if CONS_BACK[i] != 0 {
+            return (1, CONS_FRONT[i]);
+        }
+        return (0, 0);
+    }
+    if is_vowel(c) {
+        let i = (c - VOWEL_FIRST) as usize;
+        if JUNG_BACK[i] != 0 {
+            return (1, JUNG_FRONT[i]);
+        }
+    }
+    (0, 0)
+}
+
+/// es-hangul `removeLastCharacter`: 마지막 글자에서 홑자모 하나를 지운다.
+/// 다른 점: 마지막 글자가 BMP 밖이면 es-hangul 은 UTF-16 반쪽(서로게이트)만 지우지만 여기선 글자를 통째로 지운다.
+pub fn remove_last_character(word: &[u32]) -> Vec<u32>
+    ensures { result ≡ spec_remove_last_character word.now }
+{
+    let mut out = Vec::new();
+    let n = word.len();
+    if n == 0 {
+        return out;
+    }
+    for i in 0..n - 1 {
+        out.push(word[i]);
+    }
+    let (count, c) = shorten(word[n - 1]);
+    if count == 1 {
+        out.push(c);
+    }
+    out
+}
+
+// ── getJungseong · getJongseong ────────────────────────────────────────
+
+/// es-hangul `getJungseong`: 음절은 중성(겹모음은 한 글자)으로, 모음 낱자와 공백은 그대로, 나머지는 버린다.
+pub fn get_jungseong(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ spec_jungseongs text.now }
+{
+    let mut out = Vec::new();
+    for &c in text {
+        if is_syllable(c) {
+            let (_, v, _) = decompose(c);
+            out.push(VOWEL_FIRST + v);
+        } else if 0x1161 <= c && c <= 0x1175 {
+            // 풀어 쓴(NFD) 중성 자모
+            out.push(VOWEL_FIRST + (c - 0x1161));
+        } else if c == 0x2000 || c == 0x2001 {
+            // NFD 정규화가 U+2000·U+2001 을 U+2002·U+2003 으로 바꾼다
+            out.push(c + 2);
+        } else if is_vowel(c) || is_js_space(c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// es-hangul `getJongseong`: 받침 있는 음절은 받침(겹받침은 한 글자)으로, 공백은 그대로, 나머지는 버린다.
+/// 호환 자음 낱자는 버린다 — es-hangul 과 같다.
+pub fn get_jongseong(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ spec_jongseongs text.now }
+{
+    let mut out = Vec::new();
+    for &c in text {
+        if is_syllable(c) {
+            let (_, _, t) = decompose(c);
+            if t != 0 {
+                out.push(JONG_COMPAT[t as usize]);
+            }
+        } else if 0x11A8 <= c && c <= 0x11C2 {
+            // 풀어 쓴(NFD) 종성 자모
+            out.push(JONG_COMPAT[(c - 0x11A8 + 1) as usize]);
+        } else if c == 0x2000 || c == 0x2001 {
+            out.push(c + 2);
+        } else if is_js_space(c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+// ── josa ────────────────────────────────────────────────────────────────
+
+/// 조사 쌍 `kind` 의 `which`(0 앞 꼴, 1 뒤 꼴)를 `out` 뒤에 붙인다.
+fn push_form(out: &mut Vec<u32>, kind: u32, which: u32)
+    requires { kind < 14 × which < 2 }
+    ensures { out.new ≡ out.old ++ spec_form kind which }
+{
+    let base = (kind * 8 + which * 4) as usize;
+    for k in 0..4 {
+        let c = JOSA_FORMS[base + k];
+        if c != 0 {
+            out.push(c);
+        }
+    }
+}
+
+/// es-hangul `josaPicker` 의 선택을 마지막 글자 하나로: 0 이면 앞 꼴(받침 뒤), 1 이면 뒤 꼴.
+fn pick_for(last: u32, kind: u32) -> u32
+    requires { kind < 14 }
+    ensures { result ≡ spec_pick_for last kind }
+    ensures small { result < 2 }
+{
+    let has = is_syllable(last) && (last - 0xAC00) % 28 != 0;
+    let rieul = has && (last - 0xAC00) % 28 == 8;
+    let ro = kind == JOSA_EURO_RO || kind == JOSA_EUROSEO_ROSEO || kind == JOSA_EUROSSEO_ROSSEO
+        || kind == JOSA_EUROBUTEO_ROBUTEO;
+    let flip = kind == JOSA_WA_GWA || (rieul && ro);
+    if has != flip {
+        0
+    } else {
+        1
+    }
+}
+
+/// 단어 전체에 대한 선택. 빈 단어는 앞 꼴 (es-hangul `josa.pick('', ..)`).
+fn pick_index(word: &[u32], kind: u32) -> u32
+    requires { kind < 14 }
+    ensures { result ≡ spec_pick_index word.now kind }
+    ensures small { result < 2 }
+{
+    let n = word.len();
+    if n == 0 {
+        return 0;
+    }
+    pick_for(word[n - 1], kind)
+}
+
+/// es-hangul `josa.pick(word, kind)`: 붙일 조사만 낸다.
+pub fn josa_pick(word: &[u32], kind: u32) -> Vec<u32>
+    requires { kind < 14 }
+    ensures { result ≡ spec_form kind (spec_pick_index word.now kind) }
+{
+    let mut out = Vec::new();
+    push_form(&mut out, kind, pick_index(word, kind));
+    out
+}
+
+/// 단어 전체가 ASCII 대문자(A..Z)인가. 빈 단어는 false (정규식 `^[A-Z]+$`).
+fn all_capitals(word: &[u32]) -> bool
+    ensures { result ≡ spec_all_capitals word.now }
+{
+    if word.len() == 0 {
+        return false;
+    }
+    for &c in word {
+        if c < 0x41 || c > 0x5A {
+            return false;
+        }
+    }
+    true
+}
+
+/// 대문자 하나를 읽은 소리의 마지막 음절. 명세의 `get_or letter_last (c - 65) 0` 과 모든 입력에서 같다
+/// (`all_capitals` 뒤에서만 부르므로 실제로는 언제나 A..Z 다).
+fn letter_sound(c: u32) -> u32
+    ensures { result ≡ get_or spec_letter_last (c - 65) 0 }
+{
+    let k = if c >= 0x41 { c - 0x41 } else { 0 };
+    if k < 26 {
+        LETTER_LAST[k as usize]
+    } else {
+        0
+    }
+}
+
+/// es-hangul `josa(word, kind)`: 단어 뒤에 알맞은 조사를 붙인다.
+/// 대문자 약어(ABC)는 마지막 글자를 읽은 소리(씨)로 고른다. 빈 단어는 그대로.
+pub fn josa(word: &[u32], kind: u32) -> Vec<u32>
+    requires { kind < 14 }
+    ensures { result ≡ spec_josa word.now kind }
+{
+    let mut out = Vec::new();
+    let n = word.len();
+    if n == 0 {
+        return out;
+    }
+    for &c in word {
+        out.push(c);
+    }
+    if all_capitals(word) {
+        // 마지막 글자를 읽은 소리의 마지막 음절로 고른다 (C → 씨)
+        push_form(&mut out, kind, pick_for(letter_sound(word[n - 1]), kind));
+    } else {
+        push_form(&mut out, kind, pick_index(word, kind));
+    }
+    out
+}
