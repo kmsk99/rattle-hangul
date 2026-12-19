@@ -34,11 +34,12 @@ from RattleGenerated.Prelude use List, [], drop, take, length, true, false, Bool
 
 from Rattle.hangul_cli.crate.needs use
     read_all-read-count-always-goal, read_all-returns-then-count-eq0-goal, read_all-loop-count-preserved-goal,
-    main-write_all-always-goal, main-returns-goal
-from Rattle.hangul_cli.crate.proofs.Io use ok_count, saw_more, mode_some, mode_none
+    main-write_all-always-goal, main-returns-goal, read_all-returns-in_err-count-goal,
+    main-returns-in-Err-goal, main-returns-else-run-goal
+from Rattle.hangul_cli.crate.proofs.Io use ok_count, err_count, count_failed, saw_more, mode_some, mode_none
 from Rattle.hangul_cli.specs.Io use number_mode
-from Rattle.std.specs.Lemmas.Io use read_transfers, writes_transfer, is_a_read, count_is
-from Rattle.std.specs.System.Io use Transfers, bytes_in, bytes_read
+from Rattle.std.specs.Lemmas.Io use read_transfers, writes_transfer, is_a_read, is_a_write, count_is
+from Rattle.std.specs.System.Io use Transfers, bytes_in, bytes_read, one_more_write, count_of
 from Rattle.std.specs.Lemmas.Claims use only_own
 from native.List use get_or
 from RattleIntegers.Integer use pos
@@ -298,6 +299,19 @@ read_all-loop-count-preserved known =
         (read_transfers known.loop-count.invariant.0 it),
       known.ranges-returned-buffer.buffer-length)
 
+-- read 가 오류면 지금까지 읽은 것은 그대로이고, 쓴 것은 없으며, 마지막 호출이 실패한 read 다.
+pub read_all-returns-in_err-count {𝓁} : read_all-returns-in_err-count-goal {𝓁}
+read_all-returns-in_err-count known =
+    let (it, starts, is) = known.read-count.ensures.io in
+    let (n, neg) = err_count it.call.result known.read-count.result known.in_err-count.field-0 is known.in_err-count.is in
+    let none : bytes_read it.call ≡ [] = ap (λ k. take k (get_or it.call.received 0 [])) (count_failed it.call n neg) in
+    let t = read_transfers known.loop-count.invariant.0 it in
+    record {
+      plain = tt;
+      io = (subst (λ v. Transfers 0 1 known.read-count.io v []) (ap (known.loop-count.input ++◌) none ∙ append-nil known.loop-count.input ∙ sym known.end-input) t,
+        (known.loop-count.io, it.call, it.is_next, (is_a_read it, n, neg)));
+    }
+
 pub main-write_all-always {𝓁} : main-write_all-always-goal {𝓁}
 main-write_all-always known = own_steps λ _ it.
     let done = rw known.in-Ok.is at known.read_all.ensures.io in
@@ -322,10 +336,51 @@ main-returns known _ ends =
           let (sent, is_all, so_far) = writes_transfer done.0 wrote in
           record {
             plain = tt;
-            io = λ _. (known.borrow-read_all.new, known.deref-2.result.now,
+            io = (λ _. (known.borrow-read_all.new, known.deref-2.result.now,
               subst (Transfers 0 1 known.write_all.io known.borrow-read_all.new) (sym (append-nil sent) ∙ is_all) so_far,
               grind,
-              saw_more done.1 wrote);
+              saw_more done.1 wrote),
+              λ one. absurd (omega only (way.value-is, one)));
           }
-      | inr way ↦ record { plain = tt; io = λ zero. absurd (omega only (way.value-is, zero)) }
+      | inr way ↦
+          let (middle, left, earlier, it, zero, _) = rw way.in-Err-write_all.is at known.write_all.ensures.io in
+          let wrote = one_more_write middle known.write_all.io left earlier it in
+          let (sent, is_all, so_far) = writes_transfer done.0 wrote in
+          let rest-left : drop (count_of it.call) left ≡ left = ap (λ k. drop k left) zero in
+          record {
+            plain = tt;
+            io = (λ z. absurd (omega only (way.value-is, z)),
+              λ _. inr (inr (known.borrow-read_all.new, known.deref-2.result.now, sent, drop (count_of it.call) left,
+                so_far,
+                grind,
+                is_all,
+                subst (λ r. 0 < length r) (sym rest-left) it.not_empty,
+                saw_more done.1 wrote,
+                (middle, it.call, it.is_next, (is_a_write it, zero)))));
+          }
     ])
+
+pub main-returns-in-Err {𝓁} : main-returns-in-Err-goal {𝓁}
+main-returns-in-Err known _ ends =
+    let failed = rw known.in-Err.is at known.read_all.ensures.io in
+    rw (only_own ends) record {
+      plain = tt;
+      io = (λ z. absurd (omega only (z)), λ _. inl (known.borrow-read_all.new, failed.0, failed.1));
+    }
+
+pub main-returns-else-run {𝓁} : main-returns-else-run-goal {𝓁}
+main-returns-else-run known _ ends =
+    let args-are = known.args-arguments.ensures.value in
+    let path-took = known.next_bytes-_path.ensures.value in
+    let mode : known.match-next_bytes.number ≡ number_mode (arguments known.this-call.ends) =
+      elim known.match-next_bytes.branch [
+        | inl way ↦ way.number-is ∙ way.is_number-number.ensures.value
+            ∙ sym (mode_some _ _ _ _ _ _ args-are path-took (rw way.in-Some.is at known.next_bytes.ensures.value))
+        | inr way ↦ way.number-is
+            ∙ sym (mode_none _ _ _ _ _ args-are path-took (rw way.in-None.is at known.next_bytes.ensures.value))
+      ] in
+    let done = rw known.in-Ok.is at known.read_all.ensures.io in
+    rw (only_own ends) record {
+      plain = tt;
+      io = (λ z. absurd (omega only (z)), λ _. inr (inl (known.borrow-read_all.new, done.0, grind, done.1)));
+    }

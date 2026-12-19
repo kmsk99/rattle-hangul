@@ -2,7 +2,7 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 # es-hangul 대조 테스트용 CLI. 표준 입력 전체에서 표준 출력 전체를 만드는 것은 run.rt(명세 specs/Run.antt 와 같다고 증명,
 # 한 줄은 line.rt 와 specs/Line.antt)이고, main.rt 는 인자 읽기·입력 끝까지 읽기·출력 쓰기를 하며,
-# 시스템 호출 기록이 specs/Io.antt 의 Stdio·Done 을 만족한다고 증명했다.
+# 시스템 호출 기록이 specs/Io.antt 의 Stdio·Done(0 으로 끝날 때)·Failed(1 로 끝날 때)를 만족한다고 증명했다.
 rattle_binary(
     name = "hangul_cli",
     deps = ["@rattle//library/std", "//hangul"],

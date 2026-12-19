@@ -5,7 +5,7 @@
 //! `hangul-cli text`  : 줄마다 탭으로 나눈 필드 (scripts/e2e.mjs 의 TEXT_FIELDS 순서)
 //! `hangul-cli number`: 줄마다 10진 정수 하나 또는 금액 문자열, 필드는 NUMBER_FIELDS 순서
 //! `None` 은 `<None>`, 정의역 밖이라 부르지 않은 것은 `<->` 로 적는다.
-//! 입력에 UTF-8 이 아닌 줄이 있거나 시스템 호출이 실패하면 1 로 끝난다.
+//! 입력에 UTF-8 이 아닌 줄이 있거나 시스템 호출이 실패하면 1 로 끝나고, 그때 한 일도 계약에 있다(`Failed`).
 
 mod line;
 mod run;
@@ -13,7 +13,7 @@ mod run;
 use std::env;
 use std::io::{self, Errno};
 
-ghost { from Rattle.hangul_cli.specs.Io use Stdio, SawEnd, Done, number_mode, number_arg, Own, Transfers, all_calls };
+ghost { from Rattle.hangul_cli.specs.Io use Stdio, SawEnd, Done, Failed, EndsWith, ReadFailed, number_mode, number_arg, Own, Transfers, all_calls };
 
 /// 첫 인자가 "number" 인가.
 #[total]
@@ -27,7 +27,12 @@ fn is_number(arg: &[u8]) -> bool
 fn read_all(input: &mut Vec<u8>) -> Result<(), Errno>
     requires io { Transfers 0 1 io.old input.old [] }
     always io { Own Stdio io.log }
-    ensures io { elim result [ | Ok _ ↦ Transfers 0 1 io.new input.new [] × SawEnd io.new | Err _ ↦ ⊤ ] }
+    ensures io {
+        elim result [
+          | Ok _ ↦ Transfers 0 1 io.new input.new [] × SawEnd io.new
+          | Err _ ↦ Transfers 0 1 io.new input.new [] × EndsWith io.new ReadFailed
+        ]
+    }
 {
     let mut buffer = [0u8; 4096];
     loop {
@@ -41,7 +46,10 @@ fn read_all(input: &mut Vec<u8>) -> Result<(), Errno>
 
 fn main() -> u8
     always io { Own Stdio io.log }
-    ensures io { result ≡ 0 → Done (number_mode this-call.inputs.arguments) (all_calls io.log) }
+    ensures io {
+        (result ≡ 0 → Done (number_mode this-call.inputs.arguments) (all_calls io.log))
+        × (result ≡ 1 → Failed (number_mode this-call.inputs.arguments) (all_calls io.log))
+    }
 {
     let mut arguments = env::args();
     let _path = arguments.next_bytes();

@@ -2,12 +2,15 @@
 -- 표준 입력(0)을 읽고 표준 출력(1)에 쓰는 것 말고는 아무 호출도 하지 않는다(Stdio, 언제나).
 -- 0 으로 끝나면: 표준 입력의 끝(0 을 돌려준 read)을 보았고 그 뒤로는 입력을 읽지 않았으며(SawEnd),
 -- 읽은 바이트 전체 input 에 대해 run_out 이 Some out 이고 표준 출력에 쓴 바이트 전체가 out 이다(Done).
+-- 1 로 끝나면 셋 중 하나다(Failed): 표준 입력 read 가 오류였고 아무것도 쓰지 않았거나,
+-- 입력을 끝까지 읽었으나 UTF-8 이 아닌 줄이 있어 아무것도 쓰지 않았거나,
+-- out 을 쓰다가 한 바이트도 쓰지 못한 write 에서 멈춰 out 의 앞부분만 썼다.
 
 from Prim.Native.Nat use ℕ
 pub from Rattle.std.specs.System.Io use Own, Transfers, all_calls
-from Rattle.std.specs.System.Io use Exchange, bytes_in, is_transfer
-from RattleIntegers.Integer use pos
-from RattleGenerated.Prelude use Bool, List, Option, Some, [], eqb, false, true, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
+from Rattle.std.specs.System.Io use Exchange, bytes_in, is_transfer, count_of
+from RattleIntegers.Integer use pos, negsuc
+from RattleGenerated.Prelude use Bool, List, Option, Some, None, [], eqb, false, true, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌<◌, ◌⊎◌
 from native.List use get_or, length
 from Rattle.hangul_cli.specs.Run use run_out
 
@@ -35,3 +38,24 @@ number_mode given = number_arg (get_or given 1 [])
 abbrev pub Done : Bool → List Exchange → Type 0
 Done m calls =
     (input out : List ℕ) × Transfers 0 1 calls input out × (run_out m input ≡ Some out) × SawEnd calls
+
+-- 마지막 호출이 Holds 를 만족한다.
+abbrev pub EndsWith : List Exchange → (Exchange → Type 0) → Type 0
+EndsWith calls Holds =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Holds last
+
+-- 표준 입력 read 가 오류를 돌려주었다.
+abbrev pub ReadFailed : Exchange → Type 0
+ReadFailed last = (is_transfer "read" 0 last ≡ true) × (error : ℕ) × (last.result ≡ negsuc error)
+
+-- 표준 출력 write 가 한 바이트도 쓰지 못했다(오류이거나 0).
+abbrev pub WriteStalled : Exchange → Type 0
+WriteStalled last = (is_transfer "write" 1 last ≡ true) × (count_of last ≡ 0)
+
+-- 1 로 끝났을 때
+abbrev pub Failed : Bool → List Exchange → Type 0
+Failed m calls =
+    ((input : List ℕ) × Transfers 0 1 calls input [] × EndsWith calls ReadFailed)
+  ⊎ (((input : List ℕ) × Transfers 0 1 calls input [] × (run_out m input ≡ None) × SawEnd calls)
+  ⊎ ((input out sent rest : List ℕ) × Transfers 0 1 calls input sent × (run_out m input ≡ Some out)
+      × (sent ++ rest ≡ out) × (0 < length rest) × SawEnd calls × EndsWith calls WriteStalled))

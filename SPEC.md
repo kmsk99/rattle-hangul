@@ -192,14 +192,25 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
   - 명세에서 '+' 를 받지 않게 한 것. 반례 `"+0"` 이 나왔다.
 
 - **CLI 실행 파일의 시스템 호출 기록 (`cli/src/main.rt`, 명세 `cli/specs/Io.antt`)**: `main` 의 계약은
-  `always io { Own Stdio io.log }`, `ensures io { result ≡ 0 → Done (number_mode this-call.inputs.arguments) (all_calls io.log) }` 이다.
+  `always io { Own Stdio io.log }`, `ensures io { (result ≡ 0 → Done m (all_calls io.log)) × (result ≡ 1 → Failed m (all_calls io.log)) }`
+  이다(`m = number_mode this-call.inputs.arguments`).
   - `Stdio calls`: 모든 호출이 fd 0 읽기 또는 fd 1 쓰기다(`Transfers 0 1`). 종료 코드와 상관없이 언제나 성립한다.
   - `Done m calls`: 바이트 열 `input`·`out` 이 있어서, fd 0 에서 받은 바이트 전체가 `input`, fd 1 에 쓴 바이트 전체가 `out`
     이고 `run_out m input ≡ Some out` 이다. 그리고 `SawEnd calls`: 0 을 돌려준 fd 0 `read` 가 기록에 있고,
     fd 0 에서 받은 바이트는 모두 그 `read` 까지에서 왔다(입력의 끝까지 읽었다).
   - 모드 `number_mode args`: 프로그램 경로 다음 첫 인자가 바이트로 정확히 `number` 이면 `true`, 없거나 다르면 `false`.
   - 즉 0 으로 끝났으면 표준 출력 바이트 전체가 "표준 입력 바이트 전체에 대한 명세 출력"(`run_out`, 각 줄의 Line 명세를
-    UTF-8 로 적은 것)이다. 1 로 끝났을 때(시스템 호출 실패, UTF-8 이 아닌 줄)는 `Stdio` 밖에 주장하지 않는다.
+    UTF-8 로 적은 것)이다.
+  - `Failed m calls`: 1 로 끝났으면 셋 중 하나다.
+    1. 표준 입력 `read` 가 오류(음수 결과)를 돌려주었고 그것이 마지막 호출이다. fd 1 에는 아무것도 쓰지 않았다.
+    2. 입력을 끝까지 읽었고(`SawEnd`) `run_out m input ≡ None`(UTF-8 이 아닌 줄)이다. fd 1 에는 아무것도 쓰지 않았다.
+    3. 입력을 끝까지 읽었고 `run_out m input ≡ Some out` 이며, fd 1 에 쓴 바이트 `sent` 는 `sent ++ rest ≡ out`,
+       `0 < length rest` 인 앞부분이다. 마지막 호출은 한 바이트도 쓰지 못한 fd 1 `write` 다(오류 또는 0).
+  - 0 과 1 말고는 돌려주지 않는다는 것은 코드를 보면 바로 알지만 계약에 따로 적지는 않았다.
+
+  `Failed` 에서 빌드가 거부한 변형 여섯: 남은 길이 `0 <` 를 `1 <` 로; 실패한 read 결과 `negsuc` 를 `pos` 로;
+  멈춘 write 의 바이트 수 0 을 1 로; 1번 경우에 쓴 바이트를 `[ 0 ]` 으로; 2번 경우의 `None` 을 `Some []` 로;
+  3번 경우의 앞부분 `sent ++ rest ≡ out` 을 `sent ≡ out` 으로. 이 계약을 더해도 컴파일된 바이너리는 바이트까지 같다.
 
   빌드가 거부한 변형 셋:
   - 출력 대신 입력을 쓴 것(`write_all(1, &input)`);
@@ -215,7 +226,6 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
   예전 바이너리와 다른 점은 하나다. UTF-8 이 아닌 줄이 있으면 예전 바이너리는 앞 줄들을 쓰고 panic 했고(종료 코드 132),
   지금은 아무것도 쓰지 않고 1 로 끝난다. 그 밖에는 바이트까지 같다: 실제 대조 입력 30,000줄과 42,001줄,
   가장자리 입력 24개(빈 입력, 줄바꿈 없는 끝, CRLF, 홀로 있는 CR, BOM, NUL, 4바이트 글자, `+5`, `007`, 2^64, 빈 줄 등).
-- **증명 안 됨**: CLI 가 1 로 끝나는 경우의 출력.
 - **일부러 하지 않음**: 금액 읽기의 소수부와 80자리까지의 긴 정수부(위 정리는 정수 10^20 미만만). `amount_to_hangul` 은
   es-hangul 에서 deprecated(`number_to_hangul` 사용 권장)라 더 넓히지 않는다. 이미 증명한 정리는 그대로 둔다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이

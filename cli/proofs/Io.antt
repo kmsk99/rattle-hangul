@@ -4,7 +4,7 @@ mod Io ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ
 from Rattle.hangul_cli.specs.Io use SawEnd, number_arg, number_mode
-from Rattle.std.specs.System.Io use Exchange, WritesOn, no_write_yet, one_more_write, bytes_in, decode
+from Rattle.std.specs.System.Io use Exchange, WritesOn, no_write_yet, one_more_write, bytes_in, decode, count_of
 from Rattle.std.specs.System.Env use Takes
 from Rattle.std.specs.Lemmas.Io use write_adds_no_input, append_nothing
 from Rattle.std.types use io-Errno
@@ -21,6 +21,16 @@ pub ok_count : (r : ℤ) (res : Result ℕ io-Errno) (n : ℕ)
     → res ≡ decode Ok as_error r → res ≡ Ok n → r ≡ pos n
 ok_count (pos m) _ _ d o = cc
 ok_count (negsuc m) _ _ d o = absurd cc
+
+-- read 가 Err 를 돌려주었으면 그 호출의 결과는 음수(오류 번호)다.
+pub err_count : (r : ℤ) (res : Result ℕ io-Errno) (e : io-Errno)
+    → res ≡ decode Ok as_error r → res ≡ Err e → (n : ℕ) × (r ≡ negsuc n)
+err_count (pos m) _ _ d o = absurd cc
+err_count (negsuc m) _ _ d o = (m, refl)
+
+-- 실패한 호출은 한 바이트도 옮기지 않았다.
+pub count_failed : (call : Exchange) (n : ℕ) → call.result ≡ negsuc n → count_of call ≡ 0
+count_failed call n e = ap (λ r. elim r as (λ _. ℕ) [ | pos c ↦ c | negsuc _ ↦ 0 ]) e
 
 -- 입력의 끝을 본 뒤 표준 출력에 쓰는 호출은 그 사실을 바꾸지 않는다.
 pub saw_more : {bytes : List ℕ} {before after : List Exchange} {left : List ℕ}

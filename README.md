@@ -68,7 +68,7 @@ choseong_of c =
 - **숫자 읽기의 단사성**: 띄어쓰기 여부를 정하면, 10^20 미만(`u64` 전체 포함)의 서로 다른 수는 `number_to_hangul`이 서로 다른 글로 읽습니다. 읽은 글을 다시 수로 되돌리는 함수를 만들어 증명했습니다. 아라비아 숫자를 섞어 읽는 `number_to_hangul_mixed`(1,234만 5,678 꼴)도 같은 방법으로 단사임을 증명했습니다([`NumberMixed.antt`](hangul/proofs/NumberMixed.antt)).
 - **금액 읽기** (`amount_to_hangul`은 es-hangul에서 deprecated입니다. `number_to_hangul` 사용을 권장합니다): 10^20 미만의 양의 정수에서 `amount_to_hangul`은 `number_to_hangul`에 맨 앞 '일'(1000 → 일천)만 붙인 것과 같습니다. 단, es-hangul의 amountToHangul에는 맨 앞이 아닌 묶음이 1000·1100·1010·10 꼴이면 만·억·조를 빠뜨리는 버그가 있고(110000000 → 일억천), 이 구현도 그대로 옮겼습니다. 정리는 이 경우를 조건으로 빼고, 그 밖에서는 금액 읽기가 단사임도 보였습니다. 버그 때문에 전체로는 단사가 아니라는 것도 예로 증명했습니다(10000001101010과 10011010100000이 둘 다 일십조백십천십, [`NumberAmount.antt`](hangul/proofs/NumberAmount.antt)).
 - **음절 번호**: 범위 안의 초성·중성·종성 번호로 `compose`한 음절은 `decompose`하면 같은 번호로 돌아오고, 따라서 `compose`는 단사입니다.
-- **대조용 CLI**: 실행 파일 `main`의 시스템 호출 기록에 대한 정리입니다. 언제나 표준 입력 읽기와 표준 출력 쓰기만 합니다. 0으로 끝났으면 표준 입력을 끝(0을 돌려준 read)까지 읽었고, 표준 출력에 쓴 바이트 전체가 읽은 바이트 전체에 대한 명세 출력(줄마다 명세 결과를 UTF-8로 적은 것)입니다. 모드는 첫 인자가 정확히 `number`인지로 정합니다. UTF-8 줄에 대한 출력 코드포인트는 모두 유니코드 스칼라 값이어서, 잘못된 값을 U+FFFD로 바꾸는 갈래는 쓰이지 않고 출력은 늘 올바른 UTF-8입니다([`cli/proofs/Scalars.antt`](cli/proofs/Scalars.antt)). Rattle의 Linux 입출력 모형과 std·core 계약은 믿고 씁니다([`cli/specs/Io.antt`](cli/specs/Io.antt)).
+- **대조용 CLI**: 실행 파일 `main`의 시스템 호출 기록에 대한 정리입니다. 언제나 표준 입력 읽기와 표준 출력 쓰기만 합니다. 0으로 끝났으면 표준 입력을 끝(0을 돌려준 read)까지 읽었고, 표준 출력에 쓴 바이트 전체가 읽은 바이트 전체에 대한 명세 출력(줄마다 명세 결과를 UTF-8로 적은 것)입니다. 모드는 첫 인자가 정확히 `number`인지로 정합니다. UTF-8 줄에 대한 출력 코드포인트는 모두 유니코드 스칼라 값이어서, 잘못된 값을 U+FFFD로 바꾸는 갈래는 쓰이지 않고 출력은 늘 올바른 UTF-8입니다([`cli/proofs/Scalars.antt`](cli/proofs/Scalars.antt)). 1로 끝났으면 셋 중 하나입니다. 표준 입력 read가 오류였고 아무것도 쓰지 않았거나, 입력을 끝까지 읽었지만 UTF-8이 아닌 줄이 있어 아무것도 쓰지 않았거나, 명세 출력을 쓰다가 한 바이트도 쓰지 못한 write에서 멈춰 명세 출력의 앞부분만 썼습니다. Rattle의 Linux 입출력 모형과 std·core 계약은 믿고 씁니다([`cli/specs/Io.antt`](cli/specs/Io.antt)).
 
 국립국어원 어문 규정도 조항 번호 그대로 두 번째 명세로 옮겼습니다([`specs/Standard/`](hangul/specs/Standard/)). es-hangul 동작과 규정이 어디서 같고 어디서 다른지를 정리로 보였고, 다른 곳은 조항과 예를 [STANDARDS.md](STANDARDS.md)에 적었습니다.
 
@@ -82,7 +82,6 @@ choseong_of c =
 
 - 금액 읽기의 소수부와 10^20 이상 정수부. `amount_to_hangul`은 es-hangul에서 deprecated라 일부러 더 넓히지 않습니다.
 - 낱자가 섞인 글의 왕복. `ㅗㅏ`는 `ㅘ`로 합쳐지므로 성립하지 않습니다.
-- 대조용 CLI가 1로 끝날 때(시스템 호출 실패, UTF-8이 아닌 줄)의 출력.
 - 발음 모듈의 명세는 es-hangul의 규칙 처리 순서를 옮긴 것입니다. 그래서 "명세대로 동작한다"가 곧 "표준 발음법대로 발음한다"를 뜻하지는 않습니다. 규정과 같다고 증명된 범위와 다른 곳은 [STANDARDS.md](STANDARDS.md)에 있습니다.
 
 자세한 범위는 [SPEC.md](SPEC.md)에 있습니다.
@@ -134,7 +133,7 @@ bazel run //examples/usage           # 사용 예시 실행
 
 ## 다음 단계
 
-- 실행 파일의 입출력 수준 정리
+- es-hangul에 규정과 다른 발음과 버그 제보
 
 ## 문의
 
