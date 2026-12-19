@@ -1,0 +1,120 @@
+//! 표준 입력 전체(바이트)에서 표준 출력 전체(바이트)를 만든다. 입출력이 없는 순수 함수라 계약을 붙여 증명한다 (Rattle 방언).
+//! 계약은 `specs/Run.antt` 의 `run_out` 이다: 줄 나누기(Rust `lines` 와 같게), UTF-8 풀기, 숫자 모드의 u64 읽기,
+//! `line.rt` 의 한 줄, 코드포인트를 UTF-8 로 적기(유효하지 않으면 U+FFFD)까지.
+
+ghost {
+    from Rattle.hangul_cli.specs.Run use
+        chomp, lines_from, split_lines, dec_u64, out_cps, scalar_b, enc_cp, enc_cps, render_line, all_utf8,
+        render_all, run_out
+};
+ghost { from Rattle.core.specs.Text.Str use is_utf8 };
+ghost { from Rattle.core.specs.Text.Characters use characters_of };
+
+use crate::line;
+
+/// 코드포인트 하나를 UTF-8 로. 유효하지 않은 값이면 U+FFFD.
+#[total]
+fn push_cp(c: u32, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ enc_cp c }
+{
+    match char::from_u32(c) {
+        Some(ch) => {
+            let mut buf = [0u8; 4];
+            let s = ch.encode_utf8(&mut buf);
+            out.extend_from_slice(s.as_bytes());
+        }
+        None => {
+            out.push(0xEF);
+            out.push(0xBF);
+            out.push(0xBD);
+        }
+    }
+}
+
+#[total]
+fn push_cps(cps: &[u32], out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ enc_cps cps.now }
+{
+    for &c in cps {
+        push_cp(c, out);
+    }
+}
+
+/// 한 줄의 UTF-8 을 코드포인트로. UTF-8 이 아니면 None.
+#[total]
+fn decode_line(line: &[u8]) -> Option<Vec<u32>>
+    ensures { result ≡ cond (is_utf8 line.now) (Some (characters_of line.now)) None }
+{
+    match core::str::from_utf8(line) {
+        Ok(_) => {}
+        Err(_) => return None,
+    }
+    let n = line.len();
+    let mut cps = Vec::new();
+    let mut i: usize = 0;
+    while i < n {
+        match core::str::first_char(&line[i..]) {
+            Ok(c) => {
+                cps.push(c as u32);
+                i += c.len_utf8();
+            }
+            Err(_) => return None,
+        }
+    }
+    Some(cps)
+}
+
+/// 숫자 모드의 수: Rust `str::parse::<u64>`.
+#[total]
+fn parse_line(line: &[u8]) -> Option<u64>
+    requires { is_utf8 line.now ≡ true }
+    ensures { result ≡ dec_u64 line.now }
+{
+    match core::str::from_utf8(line) {
+        Ok(text) => text.parse::<u64>().ok(),
+        Err(_) => None,
+    }
+}
+
+/// 한 줄을 출력 뒤에 붙인다. UTF-8 이 아니면 false (출력은 정하지 않는다).
+#[total]
+fn emit(number: bool, line: &[u8], out: &mut Vec<u8>) -> bool
+    ensures { (result ≡ is_utf8 line.now) × (result ≡ true → out.new ≡ out.old ++ render_line number line.now) }
+{
+    let Some(cps) = decode_line(line) else {
+        return false;
+    };
+    let fields = if number { line::number_line(parse_line(line), &cps) } else { line::text_line(&cps) };
+    push_cps(&fields, out);
+    out.push(10);
+    true
+}
+
+/// 입력 전체에서 출력 전체. 줄 하나라도 UTF-8 이 아니면 None.
+#[total]
+pub fn run(number: bool, input: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ run_out number input.now }
+{
+    let n = input.len();
+    let mut out = Vec::new();
+    let mut start: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        if input[i] == 10 {
+            let whole = &input[start..i];
+            let k = whole.len();
+            let line = if k > 0 && whole[k - 1] == 13 { &whole[..k - 1] } else { whole };
+            if !emit(number, line, &mut out) {
+                return None;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if start < n {
+        if !emit(number, &input[start..n], &mut out) {
+            return None;
+        }
+    }
+    Some(out)
+}

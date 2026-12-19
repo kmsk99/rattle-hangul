@@ -1,0 +1,81 @@
+-- hangul_cli 가 표준 입력 전체(바이트)에서 표준 출력 전체(바이트)를 만드는 규칙.
+-- 줄 나누기는 Rust `BufRead::lines` 와 같다: 줄바꿈(10)으로 나누고, 줄바꿈으로 끝난 줄은 끝의 CR(13) 하나를 뗀다.
+-- 줄바꿈 없이 끝난 마지막 조각은 비어 있지 않을 때만 한 줄이다.
+-- 줄마다 UTF-8 을 코드포인트로 풀고(core 의 characters_of), 숫자 모드는 Rust `str::parse::<u64>` 로 읽은 값(dec_u64,
+-- core 의 ParsesNatural 과 같다는 것은 proofs/Parse.antt)을 더해 Line 명세의 한 줄을 만든다.
+-- 그 코드포인트를 UTF-8 로 적는다(유효하지 않은 값은 U+FFFD, enc_cp). 줄 하나라도 UTF-8 이 아니면 None.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ, ◌&&◌, ◌||◌, ◌++◌, ◌∷◌, ◌≡◌, ◌-◌
+from native.List use get_or, length, take
+from Rattle.core.specs.Text.Utf8 use encode
+from Rattle.core.specs.Text.Str use is_utf8
+from Rattle.core.specs.Text.Characters use characters_of
+from Rattle.core.specs.Numbers.Decimal use value_after
+from Rattle.hangul_cli.specs.Line use text_line, number_line
+
+-- ── 줄 나누기 ─────────────────────────────────────────────────────────
+
+-- 줄바꿈으로 끝난 줄의 끝 CR 하나
+abbrev pub chomp : List ℕ → List ℕ
+chomp l = cond (not (eqb (length l) 0) && eqb (get_or l (length l - 1) 0) 13) (take (length l - 1) l) l
+
+-- cur 는 지금 줄에서 읽은 바이트
+abbrev pub lines_from : List ℕ → List ℕ → List (List ℕ)
+lines_from cur [] = cond (eqb (length cur) 0) [] [ cur ]
+lines_from cur (b ∷ rest) = cond (eqb b 10) (chomp cur ∷ lines_from [] rest) (lines_from (cur ++ [ b ]) rest)
+
+abbrev pub split_lines : List ℕ → List (List ℕ)
+split_lines bytes = lines_from [] bytes
+
+-- ── 숫자 모드의 수 ────────────────────────────────────────────────────
+
+abbrev pub max_u64 : ℕ
+max_u64 = 18446744073709551615
+
+abbrev pub digits_b : List ℕ → Bool
+digits_b [] = true
+digits_b (b ∷ rest) = leb 48 b && (leb b 57 && digits_b rest)
+
+abbrev pub numeral : List ℕ → Option ℕ
+numeral l = cond (not (eqb (length l) 0) && (digits_b l && leb (value_after 0 l) max_u64)) (Some (value_after 0 l)) None
+
+-- 앞에 '+' 하나는 받는다
+abbrev pub dec_u64 : List ℕ → Option ℕ
+dec_u64 [] = None
+dec_u64 (b ∷ rest) = cond (eqb b 43) (numeral rest) (numeral (b ∷ rest))
+
+-- ── 한 줄 ─────────────────────────────────────────────────────────────
+
+abbrev pub out_cps : Bool → List ℕ → List ℕ
+out_cps false l = text_line (characters_of l)
+out_cps true l = number_line (dec_u64 l) (characters_of l)
+
+abbrev pub scalar_b : ℕ → Bool
+scalar_b c = ltb c 55296 || (leb 57344 c && ltb c 1114112)
+
+-- 유효하지 않은 코드포인트는 U+FFFD (EF BF BD)
+abbrev pub enc_cp : ℕ → List ℕ
+enc_cp c = cond (scalar_b c) (encode c) [ 239, 191, 189 ]
+
+abbrev pub enc_cps : List ℕ → List ℕ
+enc_cps [] = []
+enc_cps (c ∷ rest) = enc_cp c ++ enc_cps rest
+
+abbrev pub render_line : Bool → List ℕ → List ℕ
+render_line m l = enc_cps (out_cps m l) ++ [ 10 ]
+
+-- ── 전체 ──────────────────────────────────────────────────────────────
+
+abbrev pub all_utf8 : List (List ℕ) → Bool
+all_utf8 [] = true
+all_utf8 (l ∷ ls) = is_utf8 l && all_utf8 ls
+
+abbrev pub render_all : Bool → List (List ℕ) → List ℕ
+render_all m [] = []
+render_all m (l ∷ ls) = render_line m l ++ render_all m ls
+
+-- m 은 숫자 모드인가 (첫 인자가 "number")
+abbrev pub run_out : Bool → List ℕ → Option (List ℕ)
+run_out m bytes = cond (all_utf8 (split_lines bytes)) (Some (render_all m (split_lines bytes))) None

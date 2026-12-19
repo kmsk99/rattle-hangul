@@ -1,12 +1,36 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Facts
 
--- 대조용 CLI. 남는 goal 은 증명된 함수의 requires(상수 인자·범위 검사)와 line.rt 의 두 계약이다.
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+-- 대조용 CLI. line.rt 의 두 계약과 run.rt 의 남은 goal 에 답한다. 명세 쪽 사실은 Facts, 루프 불변식은 Invariants.
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from std.List use append-nil, append_assoc
 from Rattle.hangul_cli.crate.needs use line-push_field-returns-goal, line-last_cp-returns-goal
+from Rattle.hangul_cli.crate.needs use
+    run-push_cp-returns-goal, run-decode_line-returns-in-Err-goal, run-decode_line-returns-in-Err-2-goal,
+    run-decode_line-loop-i-preserved-goal, run-decode_line-returns-goal, run-parse_line-returns-goal,
+    run-run-returns-then-not-emit-goal, run-run-loop-i-preserved-goal, run-run-returns-then-not-emit-2-goal,
+    run-run-returns-goal
+from Rattle.hangul_cli.crate.proofs.Facts use
+    not-true, scalar-out, enc-scalar, enc-other, utf8-false, encode_all-snoc, scalars-snoc, decoded, parse-dec,
+    chomp-cr, chomp-short, chomp-other, step-nl, step-other, end-some, end-none, fail-at, fin-fail, fin-some, fin-done,
+    snoc-utf8, snoc-render
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, drop_next
+from Rattle.hangul_cli.specs.Run use chomp, lines_from, render_line, render_all, all_utf8
+from Rattle.hangul_cli.specs.Run use scalar_b, max_u64
+from Rattle.core.specs.Text.Utf8 use IsFirst, HasNo, IsUtf8, AreScalars, encode, encode_all
+from Rattle.core.specs.Lemmas.Text.Utf8 use utf8_ended, utf8_after
+from Rattle.core.specs.Lemmas.Text.Str use test_out
+from Rattle.core.specs.Text.Str use is_utf8
+from Rattle.hangul_cli.specs.Run use split_lines, run_out
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Numbers.Decimal use ParsesNatural
+from native.List use length-drop, length-append, drop-drop, drop-length
+from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr
+from RattleGenerated.Prelude use List, [], drop, take, length, true, false, Bool, Some, None, ◌++◌, ◌+◌, ◌∷◌, ◌≤◌, ◌<◌, ℕ
 
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
 pub ruleset line_rules = (with_elements, append-nil, append_assoc)
 
 -- (out ++ [ 9 ]) ++ field ≡ out ++ (9 ∷ field)
@@ -16,3 +40,214 @@ line-push_field-returns known = grind (line_rules)
 -- 마지막 원소를 get_elem? 로 읽은 값 = last_of
 pub line-last_cp-returns {𝓁} : line-last_cp-returns-goal {𝓁}
 line-last_cp-returns known = grind (line_rules)
+
+-- ── run.rt ────────────────────────────────────────────────────────────
+
+-- 스칼라면 encode_utf8 의 바이트, 아니면 EF BF BD.
+pub run-push_cp-returns {𝓁} : run-push_cp-returns-goal {𝓁}
+run-push_cp-returns known = elim known.match-from_u32.branch [
+  | inl way ↦
+      let fw = (known.from_u32.ensures.value way.in-Some.field-0).0 way.in-Some.is in
+      let ap1 = way.extend_from_slice.ensures.value in
+      let cl = equal_clones _ _ ap1.1 in
+      grind (default_tactic, ap1.2, cl, way.as_bytes.ensures.same, way.encode_utf8-s.ensures.value, fw.0,
+        enc-scalar known.args.c fw.1)
+  | inr way ↦
+      let nf = not-true (scalar_b known.args.c) (λ t.
+        absurd (cc only ((known.from_u32.ensures.value known.args.c).1 (refl, scalar-out known.args.c t), way.in-None.is))) in
+      grind (default_tactic, way.push.ensures.value, way.push-in-None.ensures.value, way.push-in-None-2.ensures.value,
+        enc-other known.args.c nf)
+  ]
+
+-- from_utf8 가 실패하면 UTF-8 이 아니다.
+pub run-decode_line-returns-in-Err {𝓁} : run-decode_line-returns-in-Err-goal {𝓁}
+run-decode_line-returns-in-Err known =
+  let nu = rw known.in-Err.is at known.from_utf8.ensures.value in
+  grind (default_tactic, utf8-false known.args.line.now nu)
+
+-- 남은 바이트가 UTF-8 인데 첫 글자를 못 읽으면 남은 바이트가 없다: i < n 과 모순.
+pub run-decode_line-returns-in-Err-2 {𝓁} : run-decode_line-returns-in-Err-2-goal {𝓁}
+run-decode_line-returns-in-Err-2 known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let l = known.args.line.now in
+  let pk : known.checked_subslice.result.now ≡ drop i l = known.checked_subslice.ensures.picks in
+  let d = rw known.in-Err-decode.is at known.decode.ensures.value in
+  let hn : HasNo IsFirst (drop i l) = subst (HasNo IsFirst) pk d.0 in
+  let z = utf8_ended (drop i l) hn inv.2 in
+  absurd (omega only (ap length z, length-drop i l, known.loop-i-test.is, inv.4))
+
+-- 한 글자를 읽으면 cps 뒤에 붙고 i 는 그 글자의 바이트 수만큼 간다.
+pub run-decode_line-loop-i-preserved {𝓁} : run-decode_line-loop-i-preserved-goal {𝓁}
+run-decode_line-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let l = known.args.line.now in
+  let c = known.in-Ok-decode.field-0 in
+  let cps = known.loop-i.cps in
+  let k = length (encode c) in
+  let pk : known.checked_subslice.result.now ≡ drop i l = known.checked_subslice.ensures.picks in
+  let d0 = rw known.in-Ok-decode.is at known.decode.ensures.value in
+  let f1 : IsFirst (drop i l) c (drop k (drop i l)) = subst (λ t. IsFirst t c (drop k t)) pk d0 in
+  let f2 : IsFirst (drop i l) c (drop (i + k) l) = subst (λ t. IsFirst (drop i l) c t) (drop-drop k i l) f1 in
+  let ecs : known.borrow-push.new ≡ cps ++ [ c ] = known.push.ensures.value in
+  let ei : known.i.result ≡ i + k = known.i.is ∙ ap (λ x. i + x) known.len_utf8.ensures.value in
+  let whole : encode_all (cps ++ [ c ]) ++ drop (i + k) l ≡ l =
+    ap (λ t. t ++ drop (i + k) l) (encode_all-snoc cps c)
+    ∙ append_assoc (encode_all cps) (encode c) (drop (i + k) l)
+    ∙ ap (λ t. encode_all cps ++ t) (sym f2.1)
+    ∙ inv.0 in
+  let x0 : encode_all known.borrow-push.new ++ drop known.i.result l ≡ l =
+    subst (λ cs. encode_all cs ++ drop known.i.result l ≡ l) (sym ecs)
+      (subst (λ j. encode_all (cps ++ [ c ]) ++ drop j l ≡ l) (sym ei) whole) in
+  let x1 : AreScalars known.borrow-push.new = subst AreScalars (sym ecs) (scalars-snoc cps c inv.1 f2.0) in
+  let x2 : IsUtf8 (drop known.i.result l) = subst (λ j. IsUtf8 (drop j l)) (sym ei) (utf8_after c (drop (i + k) l) f2 inv.2) in
+  let x3 : known.i.result ≤ known.len-n.result =
+    omega only (ei, ap length f2.1, length-append (encode c) (drop (i + k) l), length-drop i l, length-drop (i + k) l, inv.3, inv.4) in
+  (x0, x1, x2, x3, inv.4)
+
+-- 다 읽었으면 cps 가 그 줄의 characters_of 이고 줄은 UTF-8.
+pub run-decode_line-returns {𝓁} : run-decode_line-returns-goal {𝓁}
+run-decode_line-returns known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let l = known.args.line.now in
+  let cps = known.loop-i.cps in
+  let ie : i ≡ length l = omega only (known.loop-i-test.is, inv.3, inv.4) in
+  let z : drop i l ≡ [] = ap (λ j. drop j l) ie ∙ drop-length l in
+  let e : encode_all cps ≡ l = sym (append-nil (encode_all cps)) ∙ ap (λ t. encode_all cps ++ t) (sym z) ∙ inv.0 in
+  let dd = decoded cps l inv.1 e in
+  grind (default_tactic, dd.0, dd.1)
+
+-- from_utf8 이 되면 parse 의 계약은 ParsesNatural 이고 그것은 dec_u64. 안 되면 requires 와 모순.
+pub run-parse_line-returns {𝓁} : run-parse_line-returns-goal {𝓁}
+run-parse_line-returns known = elim known.match-from_utf8.branch [
+  | inl way ↦
+      let fu = rw way.in-Ok.is at known.from_utf8.ensures.value in
+      let p : ParsesNatural max_u64 known.args.line.now way.parse.result =
+        subst (λ t. ParsesNatural max_u64 t way.parse.result) fu.1 way.parse.ensures.value in
+      way.value-is ∙ way.ok.ensures.value ∙ parse-dec known.args.line.now way.parse.result p
+  | inr way ↦
+      let fu = rw way.in-Err.is at known.from_utf8.ensures.value in
+      absurd (fu (test_out known.args.line.now known.requires))
+  ]
+
+-- 줄바꿈에서 emit 이 실패: 그 줄이 UTF-8 이 아니므로 run_out 은 None.
+pub run-run-returns-then-not-emit {𝓁} : run-run-returns-then-not-emit-goal {𝓁}
+run-run-returns-then-not-emit known =
+  let inv = known.loop-i.invariant in
+  let l = known.args.input.now in
+  let i = known.loop-i.i in
+  let s = known.loop-i.start in
+  let W = known.checked_subslice-whole.result.now in
+  let L = known.after-if-k-gt0.line.now in
+  let kw : known.len-k.result ≡ length W = known.len-k.ensures.value in
+  let wN : W ≡ drop s (take i l) = known.checked_subslice-whole.ensures.picks in
+  let lw : L ≡ chomp W = elim known.after-if-k-gt0.branch [
+      | inl way ↦ ap (λ t. t.now) way.line-is ∙ way.checked_subslice-line.ensures.picks
+          ∙ chomp-cr W known.len-k.result way.element-whole.value kw way.if-k-gt0.is way.element-whole.is way.if-whole-eq13.is
+      | inr way ↦ ap (λ t. t.now) way.line-is ∙ elim way.not-then-k-gt0.branch [
+          | inl w2 ↦ chomp-short W known.len-k.result kw w2.if-k-gt0.is
+          | inr w2 ↦ chomp-other W known.len-k.result w2.element-whole.value kw w2.element-whole.is w2.if-whole-eq13.is
+          ]
+      ] in
+  let le : L ≡ chomp (drop s (take i l)) = lw ∙ ap chomp wN in
+  let hu : is_utf8 L ≡ false = sym known.emit.ensures.value.0 ∙ known.if-not-emit.is in
+  let dn = drop_next l i known.element-input.is in
+  let sn = step-nl (split_lines l) inv.0 l L s i known.element-input.value inv.1 dn known.if-input-eq10.is le
+    (omega only (known.loop-i-test.is, inv.6, known.len-n.ensures.value)) in
+  let fl = fail-at (split_lines l) inv.0 L _ sn hu in
+  fin-fail known.args.number l fl
+
+-- 한 바이트 나아감.
+pub run-run-loop-i-preserved {𝓁} : run-run-loop-i-preserved-goal {𝓁}
+run-run-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let l = known.args.input.now in
+  let m = known.args.number in
+  let i = known.loop-i.i in
+  let s = known.loop-i.start in
+  let done = inv.0 in
+  let x = known.element-input.value in
+  let dn = drop_next l i known.element-input.is in
+  let hi : i < length l = omega only (known.loop-i-test.is, inv.6) in
+  elim known.if-input-eq10.branch [
+  | inl way ↦
+      let W = way.checked_subslice-whole.result.now in
+      let L = way.after-if-k-gt0.line.now in
+      let kw : way.len-k.result ≡ length W = way.len-k.ensures.value in
+      let wN : W ≡ drop s (take i l) = way.checked_subslice-whole.ensures.picks in
+      let lw : L ≡ chomp W = elim way.after-if-k-gt0.branch [
+          | inl w1 ↦ ap (λ t. t.now) w1.line-is ∙ w1.checked_subslice-line.ensures.picks
+              ∙ chomp-cr W way.len-k.result w1.element-whole.value kw w1.if-k-gt0.is w1.element-whole.is w1.if-whole-eq13.is
+          | inr w1 ↦ ap (λ t. t.now) w1.line-is ∙ elim w1.not-then-k-gt0.branch [
+              | inl w2 ↦ chomp-short W way.len-k.result kw w2.if-k-gt0.is
+              | inr w2 ↦ chomp-other W way.len-k.result w2.element-whole.value kw w2.element-whole.is w2.if-whole-eq13.is
+              ]
+          ] in
+      let le : L ≡ chomp (drop s (take i l)) = lw ∙ ap chomp wN in
+      let em = way.emit.ensures.value in
+      let hu : is_utf8 L ≡ true = sym em.0 ∙ way.if-not-emit.is in
+      let ho = em.1 way.if-not-emit.is in
+      let sn = step-nl (split_lines l) done l L s i x inv.1 dn way.if-input-eq10.is le hi in
+      let c1 : split_lines l ≡ (done ++ [ L ]) ++ lines_from (drop known.if-input-eq10.start (take known.i.result l)) (drop known.i.result l) =
+        sn ∙ ap (λ a. (done ++ [ L ]) ++ lines_from (drop a (take (i + 1) l)) (drop (i + 1) l)) (sym way.start-is)
+        ∙ ap (λ j. (done ++ [ L ]) ++ lines_from (drop known.if-input-eq10.start (take j l)) (drop j l)) (sym known.i.is) in
+      let c3 : known.if-input-eq10.out ≡ render_all m (done ++ [ L ]) =
+        way.out-is ∙ ho ∙ ap (λ o. o ++ render_line m L) inv.3 ∙ sym (snoc-render m done L) in
+      (done ++ [ L ], c1, snoc-utf8 done L inv.2 hu, c3,
+        omega only (way.start-is, known.i.is), omega only (known.i.is, known.loop-i-test.is), inv.6)
+  | inr way ↦
+      let tn = take_next l i known.element-input.is in
+      let so = step-other (split_lines l) done l s i x inv.1 dn way.if-input-eq10.is tn inv.4 hi in
+      let c1 : split_lines l ≡ done ++ lines_from (drop known.if-input-eq10.start (take known.i.result l)) (drop known.i.result l) =
+        so ∙ ap (λ a. done ++ lines_from (drop a (take (i + 1) l)) (drop (i + 1) l)) (sym way.start-is)
+        ∙ ap (λ j. done ++ lines_from (drop known.if-input-eq10.start (take j l)) (drop j l)) (sym known.i.is) in
+      (done, c1, inv.2, way.out-is ∙ inv.3,
+        omega only (way.start-is, known.i.is, inv.4), omega only (known.i.is, known.loop-i-test.is), inv.6)
+  ]
+
+-- 입력 끝의 마지막 조각에서 emit 이 실패.
+pub run-run-returns-then-not-emit-2 {𝓁} : run-run-returns-then-not-emit-2-goal {𝓁}
+run-run-returns-then-not-emit-2 known =
+  let inv = known.loop-i.invariant in
+  let l = known.args.input.now in
+  let i = known.loop-i.i in
+  let s = known.loop-i.start in
+  let n = known.len-n.result in
+  let es : i ≡ n = omega only (known.loop-i-test.is, inv.5) in
+  let h : split_lines l ≡ inv.0 ++ lines_from (drop s (take n l)) (drop n l) =
+    inv.1 ∙ ap (λ j. inv.0 ++ lines_from (drop s (take j l)) (drop j l)) es in
+  let se = end-some (split_lines l) inv.0 l s n h inv.6 known.if-start-n.is in
+  let C = known.checked_subslice.result.now in
+  let cN : C ≡ drop s (take n l) = known.checked_subslice.ensures.picks in
+  let hu : is_utf8 (drop s (take n l)) ≡ false =
+    ap is_utf8 (sym cN) ∙ sym known.emit-then-start-n.ensures.value.0 ∙ known.if-not-emit-then-start-n.is in
+  let se2 : split_lines l ≡ (inv.0 ++ [ drop s (take n l) ]) ++ [] = se ∙ sym (append-nil (inv.0 ++ [ drop s (take n l) ])) in
+  fin-fail known.args.number l (fail-at (split_lines l) inv.0 (drop s (take n l)) [] se2 hu)
+
+-- 입력 끝: 마지막 조각을 더하거나(비어 있지 않으면) 그대로.
+pub run-run-returns {𝓁} : run-run-returns-goal {𝓁}
+run-run-returns known =
+  let inv = known.loop-i.invariant in
+  let l = known.args.input.now in
+  let m = known.args.number in
+  let i = known.loop-i.i in
+  let s = known.loop-i.start in
+  let n = known.len-n.result in
+  let es : i ≡ n = omega only (known.loop-i-test.is, inv.5) in
+  let h : split_lines l ≡ inv.0 ++ lines_from (drop s (take n l)) (drop n l) =
+    inv.1 ∙ ap (λ j. inv.0 ++ lines_from (drop s (take j l)) (drop j l)) es in
+  elim known.if-start-n.branch [
+  | inl way ↦
+      let se = end-some (split_lines l) inv.0 l s n h inv.6 way.if-start-n.is in
+      let cN : way.checked_subslice.result.now ≡ drop s (take n l) = way.checked_subslice.ensures.picks in
+      let em = way.emit-then-start-n.ensures.value in
+      let hu : is_utf8 (drop s (take n l)) ≡ true = ap is_utf8 (sym cN) ∙ sym em.0 ∙ way.if-not-emit-then-start-n.is in
+      let ho : known.if-start-n.out ≡ known.loop-i.out ++ render_line m (drop s (take n l)) =
+        way.out-is ∙ em.1 way.if-not-emit-then-start-n.is ∙ ap (λ t. known.loop-i.out ++ render_line m t) cN in
+      fin-some m l inv.0 (drop s (take n l)) known.loop-i.out known.if-start-n.out se inv.2 hu inv.3 ho
+  | inr way ↦
+      let sd = end-none (split_lines l) inv.0 l s n h inv.6 way.if-start-n.is in
+      fin-done m l inv.0 known.if-start-n.out sd inv.2 (way.out-is ∙ inv.3)
+  ]

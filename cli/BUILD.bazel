@@ -1,7 +1,7 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# es-hangul 대조 테스트용 CLI. 출력 한 줄은 line.rt(명세 specs/Line.antt 와 같다고 증명)가 만들고,
-# main.rt(Rust 방언, 증명 밖)는 줄 읽기·UTF-8·숫자 해석·출력만 한다.
+# es-hangul 대조 테스트용 CLI. 표준 입력 전체에서 표준 출력 전체를 만드는 것은 run.rt(명세 specs/Run.antt 와 같다고 증명,
+# 한 줄은 line.rt 와 specs/Line.antt)이고, main.rt(Rust 방언, 증명 밖)는 인자 읽기·입력 끝까지 읽기·출력 쓰기만 한다.
 rattle_binary(
     name = "hangul_cli",
     deps = ["@rattle//library/std", "//hangul"],

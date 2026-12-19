@@ -74,7 +74,7 @@ Not proved yet:
 
 - Amount reading for decimal parts and integer parts of 10^20 or more.
 - Round trips for text with standalone jamo. They do not hold: `ㅗㅏ` becomes `ㅘ`.
-- I/O-level theorems about the executable. For the comparison CLI, only the function that builds one output line (`cli/src/line.rt`) is proved equal to its spec; line reading, UTF-8 conversion, number parsing and output are outside the proof.
+- Syscall-level theorems about the executable. For the comparison CLI, the function that turns all of stdin's bytes into all of stdout's bytes (`cli/src/run.rt`) is proved equal to its spec. That covers line splitting, UTF-8 decoding and encoding, and number parsing. Reading the arguments, reading stdin to the end and writing the output are outside the proof.
 - The pronunciation spec follows es-hangul's rule pipeline, so "behaves as specified" does not by itself mean "follows the official standard pronunciation rules". The proved agreement with the official rules, and the known differences, are in [STANDARDS.md](STANDARDS.md).
 
 See [SPEC.md](SPEC.md) (Korean) for the details.

@@ -1,0 +1,245 @@
+-- run.rt 의 증명에 쓰는 명세 쪽 사실들: 코드포인트가 스칼라인지, UTF-8 풀기, 줄 나누기, u64 읽기.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, Ok, Err, Result, [], cond, eqb, false, leb, length, ltb, not, take, drop, true, ℕ,
+    inl, inr, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌||◌, ◌∷◌, ◌≤◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from std.Logic use ◌⊎◌
+from native.List use get_or, get_elem?, length-append, length-drop, length-take_of_le, drop_of_length-le, drop-append_of_le
+from Rattle.core.specs.Text.Utf8 use IsScalar, IsUtf8, AreScalars, encode, encode_all
+from Rattle.core.specs.Text.Str use is_utf8
+from Rattle.core.specs.Text.Characters use characters_of
+from Rattle.core.specs.Lemmas.Text.Str use test_in, test_out
+from Rattle.core.specs.Lemmas.Text.Characters use characters_back
+from Rattle.core.specs.Numbers.Decimal use ParsesNatural, ReadsAs, IsNumeral, IsSigned, AreDigits, value_after
+from Rattle.hangul_cli.specs.Run use
+    chomp, lines_from, split_lines, max_u64, digits_b, numeral, dec_u64, scalar_b, enc_cp, enc_cps, render_line,
+    all_utf8, render_all, run_out
+
+-- ── Bool ──────────────────────────────────────────────────────────────
+
+pub not-true : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+not-true true h = absurd (h refl)
+not-true false h = refl
+
+-- ── 스칼라 ────────────────────────────────────────────────────────────
+
+pub scalar-in : (c : ℕ) → IsScalar c → scalar_b c ≡ true
+scalar-in c h = elim h [ inl a ↦ grind_qf a | inr b ↦ grind_qf (b.0, b.1) ]
+
+pub scalar-out-case : (c : ℕ) (b : Bool) → ltb c 55296 ≡ b → scalar_b c ≡ true → IsScalar c
+scalar-out-case c true e h = inl (grind_qf e)
+scalar-out-case c false e h = inr (grind_qf (e, h), grind_qf (e, h))
+
+pub scalar-out : (c : ℕ) → scalar_b c ≡ true → IsScalar c
+scalar-out c h = scalar-out-case c (ltb c 55296) refl h
+
+pub enc-scalar : (c : ℕ) → IsScalar c → enc_cp c ≡ encode c
+enc-scalar c s = grind_qf (scalar-in c s)
+
+pub enc-other : (c : ℕ) → scalar_b c ≡ false → enc_cp c ≡ [ 239, 191, 189 ]
+enc-other c h = grind_qf h
+
+-- ── UTF-8 ─────────────────────────────────────────────────────────────
+
+pub utf8-false : (l : List ℕ) → (IsUtf8 l → ⊥) → is_utf8 l ≡ false
+utf8-false l h = not-true (is_utf8 l) (λ t. h (test_out l t))
+
+pub encode_all-snoc : (cs : List ℕ) (c : ℕ) → encode_all (cs ++ [ c ]) ≡ encode_all cs ++ encode c
+encode_all-snoc [] c = append-nil (encode c)
+encode_all-snoc (d ∷ r) c = ap (λ t. encode d ++ t) (encode_all-snoc r c) ∙ sym (append_assoc (encode d) (encode_all r) (encode c))
+
+pub scalars-snoc : (cs : List ℕ) (c : ℕ) → AreScalars cs → IsScalar c → AreScalars (cs ++ [ c ])
+scalars-snoc [] c h s = (s, tt)
+scalars-snoc (d ∷ r) c h s = (h.0, scalars-snoc r c h.1 s)
+
+-- 모두 푼 줄: 그 코드포인트가 characters_of 이고 줄은 UTF-8.
+pub decoded : (cs l : List ℕ) → AreScalars cs → encode_all cs ≡ l
+    → (is_utf8 l ≡ true) × (characters_of l ≡ cs)
+decoded cs l s e = (test_in (cs, s, sym e), ap characters_of (sym e) ∙ characters_back cs s)
+
+-- ── 줄 ────────────────────────────────────────────────────────────────
+
+pub all_utf8-append : (a b : List (List ℕ)) → all_utf8 (a ++ b) ≡ (all_utf8 a && all_utf8 b)
+all_utf8-append [] b = refl
+all_utf8-append (l ∷ r) b = grind_qf (all_utf8-append r b)
+
+pub render_all-append : (m : Bool) (a b : List (List ℕ)) → render_all m (a ++ b) ≡ render_all m a ++ render_all m b
+render_all-append m [] b = refl
+render_all-append m (l ∷ r) b =
+  ap (λ t. render_line m l ++ t) (render_all-append m r b) ∙ sym (append_assoc (render_line m l) (render_all m r) (render_all m b))
+
+-- ── u64 읽기 ──────────────────────────────────────────────────────────
+
+pub digits-sound : (l : List ℕ) → digits_b l ≡ true → AreDigits l
+digits-sound [] h = tt
+digits-sound (b ∷ r) h = ((grind_qf h, grind_qf h), digits-sound r (grind_qf h))
+
+pub digits-complete : (l : List ℕ) → AreDigits l → digits_b l ≡ true
+digits-complete [] h = refl
+digits-complete (b ∷ r) h = grind_qf (h.0.0, h.0.1, digits-complete r h.1)
+
+pub numeral-sound-case : (l : List ℕ) (v : ℕ) (b : Bool)
+    → (not (eqb (length l) 0) && (digits_b l && leb (value_after 0 l) max_u64)) ≡ b
+    → numeral l ≡ Some v → IsNumeral l v × (v ≤ max_u64)
+numeral-sound-case l v false e h = absurd (grind_qf (e, h))
+numeral-sound-case l v true e h =
+  let ne : (l ≡ [] → ⊥) = λ z. absurd (grind_qf (e, z)) in
+  let dg : digits_b l ≡ true = grind_qf e in
+  let vv : value_after 0 l ≡ v = grind_qf (e, h) in
+  ((ne, digits-sound l dg, vv), grind_qf (e, vv))
+
+pub numeral-sound : (l : List ℕ) (v : ℕ) → numeral l ≡ Some v → IsNumeral l v × (v ≤ max_u64)
+numeral-sound l v h = numeral-sound-case l v _ refl h
+
+pub numeral-complete : (l : List ℕ) (v : ℕ) → IsNumeral l v → v ≤ max_u64 → numeral l ≡ Some v
+numeral-complete [] v h m = absurd (h.0 refl)
+numeral-complete (b ∷ r) v h m = grind_qf (digits-complete (b ∷ r) h.1, h.2, m)
+
+pub dec-sound-case : (b : ℕ) (r : List ℕ) (v : ℕ) (x : Bool) → eqb b 43 ≡ x
+    → dec_u64 (b ∷ r) ≡ Some v → ReadsAs (b ∷ r) v × (v ≤ max_u64)
+dec-sound-case b r v true e h =
+  let s = numeral-sound r v (grind_qf (e, h)) in
+  (inr (r, grind_qf e, s.0), s.1)
+dec-sound-case b r v false e h =
+  let s = numeral-sound (b ∷ r) v (grind_qf (e, h)) in
+  (inl s.0, s.1)
+
+pub dec-sound : (l : List ℕ) (v : ℕ) → dec_u64 l ≡ Some v → ReadsAs l v × (v ≤ max_u64)
+dec-sound [] v h = absurd (grind_qf h)
+dec-sound (b ∷ r) v h = dec-sound-case b r v (eqb b 43) refl h
+
+pub numeral-dec : (l : List ℕ) (v : ℕ) → IsNumeral l v → v ≤ max_u64 → dec_u64 l ≡ Some v
+numeral-dec [] v n m = absurd (n.0 refl)
+numeral-dec (b ∷ r) v n m = grind_qf (n.1.0.0, numeral-complete (b ∷ r) v n m)
+
+pub dec-complete : (l : List ℕ) (v : ℕ) → ReadsAs l v → v ≤ max_u64 → dec_u64 l ≡ Some v
+dec-complete l v h m = elim h [
+    inl n ↦ numeral-dec l v n m
+  | inr s ↦ subst (λ t. dec_u64 t ≡ Some v) (sym s.1) (grind_qf (numeral-complete s.0 v s.2 m))
+  ]
+
+-- Rust `str::parse::<u64>` 의 계약(ParsesNatural)을 만족하는 결과는 dec_u64 와 같다.
+pub parse-dec-some : {E : Type 0} (l : List ℕ) (r : Result ℕ E) (v : ℕ) → ParsesNatural max_u64 l r
+    → dec_u64 l ≡ Some v → r ≡ Ok v
+parse-dec-some l r v p h = (p v).1 (dec-sound l v h)
+
+pub parse-dec-none : {E : Type 0} (l : List ℕ) (r : Result ℕ E) (v : ℕ) → ParsesNatural max_u64 l r
+    → dec_u64 l ≡ None → r ≡ Ok v → ⊥
+parse-dec-none l r v p h e = let k = (p v).0 e in absurd (grind_qf (h, dec-complete l v k.0 k.1))
+
+pub parse-err-case : {E : Type 0} (l : List ℕ) (e : E) (o : Option ℕ) → dec_u64 l ≡ o
+    → ParsesNatural max_u64 l (Err e) → None ≡ dec_u64 l
+parse-err-case l e None h p = sym h
+parse-err-case l e (Some w) h p = absurd (cc only ((p w).1 (dec-sound l w h)))
+
+-- Rust `str::parse::<u64>` 의 계약(core 의 ParsesNatural)을 만족하는 결과를 Option 으로 바꾸면 dec_u64.
+pub parse-dec : {E : Type 0} (l : List ℕ) (r : Result ℕ E) → ParsesNatural max_u64 l r
+    → elim r [ Ok v ↦ Some v | Err _ ↦ None ] ≡ dec_u64 l
+parse-dec l (Ok v) p = let k = (p v).0 refl in sym (dec-complete l v k.0 k.1)
+parse-dec l (Err e) p = parse-err-case l e (dec_u64 l) refl p
+
+-- ── 줄 나누기의 한 걸음 ───────────────────────────────────────────────
+
+pub get-some : (l : List ℕ) (i x : ℕ) → get_elem? l i ≡ Some x → get_or l i 0 ≡ x
+get-some [] i x h = absurd (cc only h)
+get-some (y ∷ r) zero x h = grind_qf h
+get-some (y ∷ r) (suc i) x h = get-some r i x h
+
+-- 코드의 CR 떼기 = chomp
+pub chomp-cr : (w : List ℕ) (k x : ℕ) → k ≡ length w → 0 < k → get_elem? w (k - 1) ≡ Some x → x ≡ 13
+    → take (k - 1) w ≡ chomp w
+chomp-cr w k x e a g c = let gx = get-some w (k - 1) x g in grind_qf (e, a, gx, c)
+
+pub chomp-short : (w : List ℕ) (k : ℕ) → k ≡ length w → k ≤ 0 → w ≡ chomp w
+chomp-short w k e a = grind_qf (e, a)
+
+pub chomp-other : (w : List ℕ) (k x : ℕ) → k ≡ length w → get_elem? w (k - 1) ≡ Some x → (x ≡ 13 → ⊥) → w ≡ chomp w
+chomp-other w k x e g ne =
+  let gx = get-some w (k - 1) x g in
+  let nb = not-true (eqb x 13) (λ t. ne (grind_qf t)) in
+  grind_qf (e, gx, nb)
+
+pub lines-other : (cur rest : List ℕ) (x : ℕ) → (x ≡ 10 → ⊥) → lines_from cur (x ∷ rest) ≡ lines_from (cur ++ [ x ]) rest
+lines-other cur rest x ne = grind_qf (not-true (eqb x 10) (λ t. ne (grind_qf t)))
+
+-- 줄바꿈: 지금 줄을 chomp 해서 끝난 줄에 넣고, 새 줄은 비어 있다.
+pub step-nl : (S done : List (List ℕ)) (l L : List ℕ) (s i x : ℕ)
+    → S ≡ done ++ lines_from (drop s (take i l)) (drop i l)
+    → drop i l ≡ x ∷ drop (i + 1) l → x ≡ 10 → L ≡ chomp (drop s (take i l)) → i < length l
+    → S ≡ (done ++ [ L ]) ++ lines_from (drop (i + 1) (take (i + 1) l)) (drop (i + 1) l)
+step-nl S done l L s i x h dn xe le hi =
+  let cur = drop s (take i l) in
+  let r = drop (i + 1) l in
+  let z : drop (i + 1) (take (i + 1) l) ≡ [] =
+    drop_of_length-le (take (i + 1) l) (omega only (length-take_of_le (i + 1) l (omega only hi))) in
+  let nl : lines_from cur (x ∷ r) ≡ chomp cur ∷ lines_from [] r = grind_qf xe in
+  h ∙ ap (λ t. done ++ lines_from cur t) dn ∙ ap (λ t. done ++ t) nl
+  ∙ sym (append_assoc done [ chomp cur ] (lines_from [] r))
+  ∙ ap (λ c. (done ++ [ c ]) ++ lines_from [] r) (sym le)
+  ∙ ap (λ t. (done ++ [ L ]) ++ lines_from t r) (sym z)
+
+-- 줄바꿈이 아닌 바이트: 지금 줄 뒤에 붙는다.
+pub step-other : (S done : List (List ℕ)) (l : List ℕ) (s i x : ℕ)
+    → S ≡ done ++ lines_from (drop s (take i l)) (drop i l)
+    → drop i l ≡ x ∷ drop (i + 1) l → (x ≡ 10 → ⊥) → take (i + 1) l ≡ take i l ++ [ x ] → s ≤ i → i < length l
+    → S ≡ done ++ lines_from (drop s (take (i + 1) l)) (drop (i + 1) l)
+step-other S done l s i x h dn ne tn hs hi =
+  let cur = drop s (take i l) in
+  let r = drop (i + 1) l in
+  let sl : drop s (take (i + 1) l) ≡ cur ++ [ x ] =
+    ap (λ t. drop s t) tn ∙ drop-append_of_le s (take i l) [ x ] (omega only (length-take_of_le i l (omega only hi), hs)) in
+  h ∙ ap (λ t. done ++ lines_from cur t) dn ∙ ap (λ t. done ++ t) (lines-other cur r x ne)
+  ∙ ap (λ t. done ++ lines_from t r) (sym sl)
+
+-- 입력 끝: 지금 줄이 비어 있지 않으면 마지막 줄.
+pub end-some : (S done : List (List ℕ)) (l : List ℕ) (s n : ℕ)
+    → S ≡ done ++ lines_from (drop s (take n l)) (drop n l) → n ≡ length l → s < n
+    → S ≡ done ++ [ drop s (take n l) ]
+end-some S done l s n h e lt =
+  let cur = drop s (take n l) in
+  let z : drop n l ≡ [] = drop_of_length-le l (omega only e) in
+  let lc : length cur ≡ n - s = length-drop s (take n l) ∙ ap (λ t. t - s) (length-take_of_le n l (omega only e)) in
+  let lf : lines_from cur [] ≡ [ cur ] = grind_qf (lc, lt) in
+  h ∙ ap (λ t. done ++ lines_from cur t) z ∙ ap (λ t. done ++ t) lf
+
+pub end-none : (S done : List (List ℕ)) (l : List ℕ) (s n : ℕ)
+    → S ≡ done ++ lines_from (drop s (take n l)) (drop n l) → n ≡ length l → n ≤ s
+    → S ≡ done
+end-none S done l s n h e le =
+  let z : drop n l ≡ [] = drop_of_length-le l (omega only e) in
+  let zc : drop s (take n l) ≡ [] =
+    drop_of_length-le (take n l) (omega only (length-take_of_le n l (omega only e), le)) in
+  h ∙ ap (λ t. done ++ lines_from (drop s (take n l)) t) z ∙ ap (λ c. done ++ lines_from c []) zc ∙ append-nil done
+
+-- ── 마무리 ────────────────────────────────────────────────────────────
+
+pub fail-at : (S done : List (List ℕ)) (L : List ℕ) (R : List (List ℕ)) → S ≡ (done ++ [ L ]) ++ R → is_utf8 L ≡ false
+    → all_utf8 S ≡ false
+fail-at S done L R h hu =
+  ap all_utf8 h ∙ all_utf8-append (done ++ [ L ]) R ∙ ap (λ b. b && all_utf8 R) (all_utf8-append done [ L ]) ∙ grind_qf hu
+
+pub fin-fail : (m : Bool) (l : List ℕ) → all_utf8 (split_lines l) ≡ false → None ≡ run_out m l
+fin-fail m l h = grind_qf h
+
+pub fin-some : (m : Bool) (l : List ℕ) (done : List (List ℕ)) (C out out2 : List ℕ)
+    → split_lines l ≡ done ++ [ C ] → all_utf8 done ≡ true → is_utf8 C ≡ true → out ≡ render_all m done
+    → out2 ≡ out ++ render_line m C → Some out2 ≡ run_out m l
+fin-some m l done C out out2 h hd hc ho h2 =
+  let a : all_utf8 (split_lines l) ≡ true = ap all_utf8 h ∙ all_utf8-append done [ C ] ∙ grind_qf (hd, hc) in
+  let r : render_all m (split_lines l) ≡ out2 =
+    ap (render_all m) h ∙ render_all-append m done [ C ] ∙ ap (λ t. render_all m done ++ t) (append-nil (render_line m C))
+    ∙ ap (λ o. o ++ render_line m C) (sym ho) ∙ sym h2 in
+  grind_qf (a, r)
+
+pub fin-done : (m : Bool) (l : List ℕ) (done : List (List ℕ)) (out : List ℕ)
+    → split_lines l ≡ done → all_utf8 done ≡ true → out ≡ render_all m done → Some out ≡ run_out m l
+fin-done m l done out h hd ho = grind_qf (ap all_utf8 h ∙ hd, ap (render_all m) h ∙ sym ho)
+
+pub snoc-utf8 : (done : List (List ℕ)) (L : List ℕ) → all_utf8 done ≡ true → is_utf8 L ≡ true → all_utf8 (done ++ [ L ]) ≡ true
+snoc-utf8 done L hd hl = all_utf8-append done [ L ] ∙ grind_qf (hd, hl)
+
+pub snoc-render : (m : Bool) (done : List (List ℕ)) (L : List ℕ) → render_all m (done ++ [ L ]) ≡ render_all m done ++ render_line m L
+snoc-render m done L = render_all-append m done [ L ] ∙ ap (λ t. render_all m done ++ t) (append-nil (render_line m L))

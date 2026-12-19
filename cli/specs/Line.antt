@@ -1,8 +1,7 @@
 -- hangul_cli 가 입력 한 줄에 대해 내는 출력 한 줄 (줄바꿈 앞까지)의 코드포인트 목록.
 -- 필드마다 검증된 hangul 크레이트 함수의 명세(specs/ 의 정의)를 그대로 쓰고, 필드 사이에 탭(9)을 넣는다.
 -- 필드 순서는 scripts/e2e.mjs 의 TEXT_FIELDS·NUMBER_FIELDS 와 같다.
--- 이 명세 밖(증명 밖)인 것: 표준 입력을 줄로 나누고 UTF-8 을 코드포인트로 푸는 일, 숫자 모드의 10진 해석
--- (Rust 의 `str::parse::<u64>`), 코드포인트를 UTF-8 로 적는 일(유효하지 않은 값은 U+FFFD), 줄바꿈과 출력.
+-- 줄 나누기, UTF-8 풀기와 적기, 숫자 모드의 u64 읽기는 specs/Run.antt 가 정한다.
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use

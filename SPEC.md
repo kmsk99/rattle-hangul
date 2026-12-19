@@ -160,10 +160,38 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
 - **CLI 한 줄 (`cli/src/line.rt`, 명세 `cli/specs/Line.antt`)**: `text_line cps ≡ spec_text_line cps`, `number_line n cps ≡ spec_number_line n cps`.
   입력 한 줄의 코드포인트(숫자 모드는 10진 해석 결과 `Option u64` 도)에서 출력 한 줄의 코드포인트 열까지가 명세의 탭 이음(43필드·9필드,
   `<None>`·`<->` 표기 포함)과 같다. 명세에서 `dash_text` 를 바꾸거나 앞 두 필드 순서를 바꾸면 빌드가 거부한다.
-  **이것은 입출력 수준 정리보다 약하다**: `cli/src/main.rt`(Rust 방언)의 줄 나누기, UTF-8 해석, `str::parse::<u64>`,
-  코드포인트 → UTF-8 출력(`char::from_u32`, 실패 시 U+FFFD — 증명된 함수가 만드는 값에서 일어나는지는 증명하지 않았다), `writeln!` 은 증명 밖이다.
-  syscall 기록에 대한 `ensures io` 정리는 시도하지 않았다. 이 부분은 아래 실제 바이너리 대조로만 확인한다.
-- **증명 안 됨**: 금액 읽기의 소수부와 80자리까지의 긴 정수부(위 정리는 정수 10^20 미만만). 실행 파일의 입출력(바이트) 수준 정리.
+- **CLI 입력 전체 → 출력 전체 (`cli/src/run.rt`, 명세 `cli/specs/Run.antt`)**: `run number input ≡ run_out number input`.
+  표준 입력의 바이트 전체에서 표준 출력의 바이트 전체까지다(입출력 호출 자체는 아래 신뢰 목록).
+  - 줄 나누기 `split_lines`: Rust `BufRead::lines` 와 같게 LF 로 나누고, LF 로 끝난 줄은 끝의 CR 하나를 뗀다.
+    줄바꿈 없는 마지막 조각은 비어 있지 않을 때만 한 줄이다. 파이썬으로 `a`·CR·LF 의 길이 8 이하 모든 열 9,841개를
+    Rust 규칙과 대조했다.
+  - 줄마다 UTF-8 을 코드포인트로 푼다: core 명세 `characters_of`. 한 줄이라도 UTF-8 이 아니면 `None` 이다.
+  - 숫자 모드의 수는 `dec_u64` 다. 앞의 '+' 하나를 받고, 숫자만 있고, 2^64−1 이하여야 한다. `parse-dec` 가
+    core 의 `str::parse::<u64>` 계약(`ParsesNatural`)을 만족하는 결과가 언제나 `dec_u64` 와 같음을 보인다.
+  - 한 줄은 위 Line 명세의 한 줄이다. 그 코드포인트를 `enc_cp` 로 적는다: 스칼라 값이면 core 명세 `encode`,
+    아니면 U+FFFD(EF BF BD). 그 뒤에 LF 를 붙인다.
+
+  U+FFFD 갈래는 명세 안에 있다. 그래서 그 갈래가 실제로 쓰이든 아니든 정리는 정확하다. 쓰이지 않는다는 것(Line 명세의
+  출력이 모두 스칼라 값)은 증명하지 않았다.
+
+  빌드가 거부한 변형 넷:
+  - 코드의 CR 바이트 13 을 12 로 바꾼 것;
+  - 줄 끝 LF 를 빼먹은 것;
+  - U+FFFD 의 마지막 바이트를 바꾼 것;
+  - 명세에서 '+' 를 받지 않게 한 것. 반례 `"+0"` 이 나왔다.
+
+  **남는 신뢰**는 다음과 같다.
+  - `cli/src/main.rt`(Rust 방언, 증명 밖)의 일: `std::env::args` 로 모드 고르기(첫 인자가 `number` 인가),
+    `read_to_end` 로 표준 입력을 끝까지 읽기, `write_all` 로 결과 쓰기.
+  - core 라이브러리 함수의 계약(`from_utf8`·`first_char`·`char::from_u32`·`encode_utf8`·`str::parse`).
+  - Rattle 백엔드.
+
+  `ensures io` (syscall 기록) 수준의 정리는 아니다.
+
+  예전 바이너리와 다른 점은 하나다. UTF-8 이 아닌 줄이 있으면 예전 바이너리는 앞 줄들을 쓰고 panic 했고(종료 코드 132),
+  지금은 아무것도 쓰지 않고 1 로 끝난다. 그 밖에는 바이트까지 같다: 실제 대조 입력 30,000줄과 42,001줄,
+  가장자리 입력 24개(빈 입력, 줄바꿈 없는 끝, CRLF, 홀로 있는 CR, BOM, NUL, 4바이트 글자, `+5`, `007`, 2^64, 빈 줄 등).
+- **증명 안 됨**: 금액 읽기의 소수부와 80자리까지의 긴 정수부(위 정리는 정수 10^20 미만만). 실행 파일의 syscall 수준 정리.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
   곧 "표준 발음법대로"를 뜻하지 않는다. 규정과 같다고 증명된 범위와 다른 곳은 `STANDARDS.md`.
 

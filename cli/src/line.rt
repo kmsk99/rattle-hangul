@@ -1,6 +1,6 @@
 //! 출력 한 줄을 코드포인트 목록으로 만든다. 입출력이 없는 순수 함수라 계약을 붙여 증명한다 (Rattle 방언).
 //! 계약은 `specs/Line.antt` 의 `text_line`·`number_line` 이다. 그 명세는 필드마다 hangul 크레이트의 명세를 그대로 쓴다.
-//! 증명 밖: 줄 나누기, UTF-8 풀기와 적기, 숫자 모드의 `str::parse::<u64>`, 출력. 이것은 `main.rt` (Rust 방언)가 한다.
+//! 줄 나누기, UTF-8 풀기와 적기, 숫자 모드의 u64 읽기는 `run.rt` 가 한다(명세 `specs/Run.antt`).
 
 ghost {
     from Rattle.hangul_cli.specs.Line use

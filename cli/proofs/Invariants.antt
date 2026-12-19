@@ -1,0 +1,42 @@
+-- run.rt 의 루프 불변식과 척도. 이름 규칙: 모듈 m 의 함수 f 는 `m-f : given.m-f-given`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hangul_cli.crate.given {𝓁} as given
+from RattleGenerated.Prelude use List, [], drop, take, length, true, ℕ, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Text.Utf8 use AreScalars, IsUtf8, encode_all
+from Rattle.hangul_cli.specs.Run use enc_cps, lines_from, split_lines, all_utf8, render_all
+
+-- 지금까지 적은 것과 남은 코드포인트를 적은 것을 이으면 전체를 적은 것.
+abbrev pub run-push_cps : given.run-push_cps-given
+run-push_cps = record {
+  loop-c = λ now. now.out.old ++ enc_cps now.c-iterator ≡ now.args.out.old ++ enc_cps now.cps.now;
+}
+
+-- 지금까지 푼 글자를 적은 바이트 뒤에 남은 바이트가 오면 줄 전체이고, 남은 바이트도 UTF-8.
+abbrev pub run-decode_line : given.run-decode_line-given
+run-decode_line = record {
+  loop-i = λ now.
+    (encode_all now.cps ++ drop now.i now.line.now ≡ now.line.now)
+    × AreScalars now.cps
+    × IsUtf8 (drop now.i now.line.now)
+    × now.i ≤ now.n
+    × now.n ≡ length now.line.now;
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+-- 끝난 줄들(done)은 모두 UTF-8 이고 out 은 그 줄들을 적은 것. 나머지 줄은 지금 줄(start..i)과 남은 바이트에서 나온다.
+abbrev pub run-run : given.run-run-given
+run-run = record {
+  loop-i = λ now.
+    (done : List (List ℕ))
+    × (split_lines now.input.now
+        ≡ done ++ lines_from (drop now.start (take now.i now.input.now)) (drop now.i now.input.now))
+    × (all_utf8 done ≡ true)
+    × (now.out ≡ render_all now.number done)
+    × (now.start ≤ now.i)
+    × (now.i ≤ now.n)
+    × (now.n ≡ length now.input.now);
+  loop-i-measure = λ now. now.n - now.i;
+}
