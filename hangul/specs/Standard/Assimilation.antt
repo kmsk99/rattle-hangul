@@ -1,0 +1,102 @@
+-- 표준 발음법 제5장 음의 동화 (제17~22항)와 제6장 경음화 제23항을 조항대로 옮긴 명세.
+-- 원문: 표준어 규정 제2부 (문화체육관광부 고시 제2017-13호)와 국립국어원 해설.
+-- 번호 체계는 Coda.antt 와 같다 (초성 ㄱ0 … ㅎ18, 중성 ㅏ0 … ㅣ20, 종성 없음0 … ㅎ27).
+--
+-- 이 파일이 정하는 것은 "앞 음절 받침 + 뒤 음절 첫소리" 한 자리의 결과다.
+--  * 뒤가 자음이면 before_consonant: 제12항 1~3·붙임, 제9~11항 대표음, 제19·18·20항, 제23항 순서.
+--    해설의 순서를 따랐다. 대표음으로 바꾼 뒤 비음화(제18항 해설), 'ㄹ' 의 비음화 뒤 다시 비음화(제19항 해설:
+--    막론[막논→망논]), 'ㅎ' 탈락 뒤 유음화(제12항 붙임: 뚫는[뚤는→뚤른]).
+--  * 뒤가 모음 'ㅣ' 로 시작하는 형식 형태소이면 before_ending_17: 제17항을 Coda.before_ending 위에 얹는다.
+--
+-- 형태소 정보가 필요한 것 (기본값과 이유):
+--  * 제20항 다만 (의견란[의ː견난] 등): 낱말 목록이 필요하다. 본문(ㄹㄹ)을 따른다.
+--  * 제22항 (되어[되어/되여]): 둘 다 표준이다. 원칙([어])을 따르고, 이 자리에서는 아무것도 바꾸지 않는다.
+--  * 제24·25항 (어간 받침 'ㄴ(ㄵ), ㅁ(ㄻ)', 'ㄼ, ㄾ' 뒤 어미의 된소리): 용언 어간 + 어미인지 알아야 한다.
+--    이 파일은 그 정보가 없는 기본(체언 등, 된소리 없음)을 정한다. 제23항의 괄호 속 'ㄼ' 은 '넓죽하다' 처럼
+--    [ㅂ] 으로 날 때의 것이다(해설: 종성에서 대표음 [ㄱ, ㄷ, ㅂ] 으로 발음되는 경우).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌
+from native.List use get_or
+from Rattle.hangul.specs.Standard.Coda use
+    representative, h_final, without_h, art12_1_3, art12_attach, before_ending
+
+abbrev pub pick : Option (ℕ × ℕ) → ℕ × ℕ → ℕ × ℕ
+pick None d = d
+pick (Some p) _ = p
+
+-- ── 제17항 ────────────────────────────────────────────────────────────
+-- 받침 'ㄷ, ㅌ(ㄾ)' 이 조사나 접미사의 모음 'ㅣ' 와 결합되는 경우에는, [ㅈ, ㅊ] 으로 바꾸어서 뒤 음절 첫소리로
+-- 옮겨 발음한다. 굳이[구지] 밭이[바치] 벼훑이[벼훌치]
+abbrev pub art17 : ℕ → ℕ → Option (ℕ × ℕ)
+art17 t v =
+  cond (eqb v 20)
+    (cond (eqb t 7) (Some (0, 12)) (cond (eqb t 25) (Some (0, 14)) (cond (eqb t 13) (Some (8, 14)) None)))
+    None
+
+-- 모음으로 시작된 형식 형태소 앞 (제12항 4, 제13·14·16·17항). 자모 이름(name ≠ 0)에는 제16항이 먼저다.
+abbrev pub before_ending_17 : ℕ → ℕ → ℕ → ℕ × ℕ
+before_ending_17 name t v = pick (cond (eqb name 0) (art17 t v) None) (before_ending name t)
+
+-- ── 제18항 ────────────────────────────────────────────────────────────
+-- 받침 'ㄱ(ㄲ, ㅋ, ㄳ, ㄺ), ㄷ(ㅅ, ㅆ, ㅈ, ㅊ, ㅌ, ㅎ), ㅂ(ㅍ, ㄼ, ㄿ, ㅄ)' 은 'ㄴ, ㅁ' 앞에서 [ㅇ, ㄴ, ㅁ] 으로
+-- 발음한다. 괄호 속 받침은 대표음 [ㄱ, ㄷ, ㅂ] 이 된 뒤의 일이다(해설). 그래서 받침소리 c 에 적용한다.
+abbrev pub art18 : ℕ → ℕ → ℕ
+art18 c l = cond (eqb l 2 || eqb l 6) (cond (eqb c 1) 21 (cond (eqb c 7) 4 (cond (eqb c 17) 16 c))) c
+
+-- ── 제19항 ────────────────────────────────────────────────────────────
+-- 받침 'ㅁ, ㅇ' 뒤에 연결되는 'ㄹ' 은 [ㄴ] 으로 발음한다.
+-- [붙임] 받침 'ㄱ, ㅂ' 뒤에 연결되는 'ㄹ' 도 [ㄴ] 으로 발음한다. 막론[막논→망논] 협력[협녁→혐녁]
+abbrev pub art19 : ℕ → ℕ → ℕ
+art19 c l = cond (eqb l 5 && (eqb c 16 || (eqb c 21 || (eqb c 1 || eqb c 17)))) 2 l
+
+-- ── 제20항 ────────────────────────────────────────────────────────────
+-- 'ㄴ' 은 'ㄹ' 의 앞이나 뒤에서 [ㄹ] 로 발음한다. 난로[날ː로] 칼날[칼랄]
+-- [붙임] 첫소리 'ㄴ' 이 'ㅀ', 'ㄾ' 뒤에 연결되는 경우에도 이에 준한다. 닳는[달른] 핥네[할레]
+abbrev pub art20 : ℕ → ℕ → ℕ × ℕ
+art20 c l = cond (eqb l 5 && eqb c 4) (8, l) (cond (eqb l 2 && eqb c 8) (c, 5) (c, l))
+
+-- ── 제21항 ────────────────────────────────────────────────────────────
+-- 위에서 지적한 이외의 자음 동화는 인정하지 않는다. 감기[감ː기](×[강ː기]) 꽃밭[꼳빧](×[꼽빧])
+-- 그래서 아래 assimilate 는 제18~20항 밖에서는 받침과 첫소리를 바꾸지 않는다.
+
+-- ── 제23항 ────────────────────────────────────────────────────────────
+-- 받침 'ㄱ(ㄲ, ㅋ, ㄳ, ㄺ), ㄷ(ㅅ, ㅆ, ㅈ, ㅊ, ㅌ), ㅂ(ㅍ, ㄼ, ㄿ, ㅄ)' 뒤에 연결되는 'ㄱ, ㄷ, ㅂ, ㅅ, ㅈ' 은 된소리로
+-- 발음한다. (해설: 종성에서 대표음 [ㄱ, ㄷ, ㅂ] 으로 발음되는 경우, 어떠한 예외도 없이)
+-- on 이 false 이면 된소리를 적용하지 않는다 (es-hangul 의 hardConversion: false 와 견주기 위한 선택지).
+-- 초성 번호에서 ㄱ ㄷ ㅂ ㅅ ㅈ 의 바로 다음 번호가 ㄲ ㄸ ㅃ ㅆ ㅉ 이므로 된소리는 l + 1 이다.
+abbrev pub tense_onset : ℕ → Bool
+tense_onset l = eqb l 0 || (eqb l 3 || (eqb l 7 || (eqb l 9 || eqb l 12)))
+
+abbrev pub art23 : Bool → ℕ → ℕ → ℕ
+art23 on c l = cond (on && ((eqb c 1 || (eqb c 7 || eqb c 17)) && tense_onset l)) (l + 1) l
+
+-- 받침소리 c (제8항의 7개) + 첫소리 l: 제19 → 제18 → 제20 → 제23항
+abbrev pub assimilate : Bool → ℕ → ℕ → ℕ × ℕ
+assimilate on c l =
+  let l19 = art19 c l in
+  let c18 = art18 c l19 in
+  let p = art20 c18 l19 in
+  (p.0, art23 on p.0 p.1)
+
+-- 받침 t + 첫소리 l (받침 'ㅎ' 계열은 이미 처리됨)
+abbrev pub after_h : Bool → ℕ → ℕ → ℕ → ℕ × ℕ
+after_h on t l v =
+  cond (eqb l 18 && not (eqb t 0))
+    (cond (eqb t 7) (0, cond (eqb v 20) 14 16) (pick (art12_attach t) (representative t, 18)))
+    (assimilate on (representative t) l)
+
+abbrev pub opt20 : Option (ℕ × ℕ) → Option (ℕ × ℕ)
+opt20 None = None
+opt20 (Some p) = Some (art20 p.0 p.1)
+
+-- 뒤 음절이 자음으로 시작할 때 (l ≠ 11). 위 제17항 [붙임] 'ㄷ' + 접미사 '히' → [치] 는 after_h 의 v 로 본다.
+-- 받침 'ㅎ, ㄶ, ㅀ' 은 제12항 1~3 을 먼저 보고(ㅀ + ㄴ 은 제20항까지), 정해지지 않은 첫소리 앞에서는
+-- 'ㅎ' → [ㄷ](해설), 'ㄶ, ㅀ' → 'ㅎ' 을 뺀 받침으로 바꾼 뒤 이어 간다.
+abbrev pub before_consonant : Bool → ℕ → ℕ → ℕ → ℕ × ℕ
+before_consonant on t l v =
+  cond (h_final t)
+    (pick (opt20 (art12_1_3 t l)) (after_h on (cond (eqb t 27) 7 (without_h t)) l v))
+    (after_h on t l v)

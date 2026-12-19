@@ -12,3 +12,5 @@
 pub mod Romanization
 -- 표준 발음법 제4장 받침의 발음 (제8~16항)
 pub mod Coda
+-- 표준 발음법 제5장 음의 동화 (제17~22항)와 제23항 경음화
+pub mod Assimilation

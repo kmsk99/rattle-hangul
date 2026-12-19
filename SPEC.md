@@ -97,6 +97,12 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     `ending-standard`: 모음으로 시작된 형식 형태소 앞에서 (받침, 첫소리) = 제12항 4·제13·14·16항
     (조건: 자모 이름 표시가 맞고, `inserts_n`(es-hangul 의 'ㄴ' 첨가 추정, 차이 D29)이 아니고, 제17항 자리가 아님).
     제9항 표·제14항 된소리를 틀리게 바꾸거나 D29 조건을 빼면 빌드가 거부한다.
+  - 음의 동화·경음화 (표준 발음법 제17~23항, `specs/Standard/Assimilation.antt`).
+    `ending-standard-17`: 위 `ending-standard` 에서 제17항 자리 조건을 없앤 것 (규정 결과는 `before_ending_17`).
+    `consonant-standard`: 자음으로 시작하는 음절 앞(첫소리 'ㅇ' 제외)에서 (받침, 첫소리) = `before_consonant`
+    (제12항 1~3·붙임1 → 대표음 → 제19·18·20·23항). 조건: `differs hard t l t2 ≡ false`, 곧 차이 D23 D24 D19 D20 D18 D12 F-ㅎ 가
+    아님. 경우 3,941만 개를 단계 한도에 맞게 126조각(`consonant_slice`)으로 계산하고 `add_one` 으로 이어 붙였다.
+    제19항(ㅂ 뒤 ㄹ)·제23항(ㅈ)·제17항(ㅌ+ㅣ) 항목을 틀리게 바꾸거나 D12 조건을 빼면 빌드가 거부한다.
 - **증명 안 됨**: 아래 "정리 후보"의 나머지(`decompose (compose …)`, `number_to_hangul_mixed` 단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
   정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이

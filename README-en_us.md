@@ -64,6 +64,7 @@ The official rules of the National Institute of Korean Language are also written
 
 - **Romanization**: for a pronunciation in standard form (only the seven final sounds of Article 8, and no final ㄱ·ㄷ·ㅂ·ㄹ left before a vowel), the letters `romanize` writes equal a spec copied from Chapter 2 of the Revised Romanization of Korean.
 - **Final consonants (Standard Pronunciation, Articles 8–16)**: the final consonant of a word is its representative sound (Articles 9–11), except a final 'ㅎ'. Before a particle or ending that starts with a vowel, finals carry over as the rules say (Article 12-4 and Articles 13, 14 and 16), except where es-hangul guesses an inserted 'ㄴ'. That guess reads 금요일 as [금묘일] instead of [그묘일].
+- **Assimilation and tensing (Standard Pronunciation, Articles 17–23)**: palatalization (Article 17), nasalization (Articles 18–19), lateralization (Article 20), 'ㅎ' contraction (Article 12) and tensing after ㄱ, ㄷ, ㅂ (Article 23) agree with the rules. The seven places where they do not are explicit conditions of the theorem. For example, es-hangul reads 감기 as [감끼], 넓네 as [넘네] and 값하다 as [갑하다], where the rules give [감기], [널레] and [가파다].
 
 Not proved yet:
 

@@ -4,11 +4,12 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ,
-    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌
+    Bool, List, None, Option, Some, inl, inr, [], cond, eqb, false, leb, length, not, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌||◌, ◌∷◌
 from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
 from native.List use get_or
 from native.Bool use all_below, of_all_below
+from std.Logic use ◌⊎◌
 from Rattle.hangul.specs.Pronunciation use
     is_syllable, cho_of, jung_of, jong_of, cho_roman, vowel_roman, jong_roman, syllable_roman, char_roman,
     roman_list, romanize, standardize, opt_roman
@@ -18,7 +19,8 @@ from Rattle.hangul.specs.Standard.Romanization use
 from Rattle.hangul.specs.Standard.Romanization use romanize as romanize_std
 from Rattle.hangul.specs.Pronunciation use step, JONG_SLOT, JUNG_SLOT
 from Rattle.hangul.specs.Standard.Coda use
-    onset_jamo, sound_jamo, art8, representative, word_final, before_ending, art15, is_double
+    onset_jamo, sound_jamo, art8, representative, word_final, before_ending, art15, is_double, h_final
+from Rattle.hangul.specs.Standard.Assimilation use before_ending_17, before_consonant
 
 -- ── 목록이 같은가 (계산으로 확인하는 데 쓴다) ──────────────────────────
 
@@ -252,3 +254,565 @@ d29-witness = (refl, refl)
 -- 겉옷 (받침 ㅌ + 'ㅗ') 을 es-hangul 은 [거톧](ㅌ 을 옮김), 제15항은 [거돋](대표음 ㄷ 을 옮김).
 pub d15-witness : (step true 0 12627 12620 true 12615 12631 12620 ≡ (0, 12620)) × (art15 25 ≡ (0, 3))
 d15-witness = (refl, refl)
+
+-- ── 표준 발음법 제17항: 모음 'ㅣ' 로 시작된 형식 형태소 앞까지 ─────────
+
+abbrev pub ending17_ok : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+ending17_ok b kind cv t v t2 =
+  not (kind_ok kind t) || (inserts_n t v t2
+  || (eqb (step (eqb b 1) kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true 12615 (get_or JUNG_SLOT v 0)
+            (get_or JONG_SLOT t2 0)).0 (sound_jamo (before_ending_17 kind t v).0)
+      && eqb (step (eqb b 1) kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true 12615 (get_or JUNG_SLOT v 0)
+            (get_or JONG_SLOT t2 0)).1 (get_or onset_jamo (before_ending_17 kind t v).1 0)))
+
+pub ending17-all : (b kind cv t v t2 : ℕ) → b < 2 → kind < 3 → cv < 21 → t < 28 → v < 21 → t2 < 28
+    → ending17_ok b kind cv t v t2 ≡ true
+ending17-all b kind cv t v t2 hb hk hc ht hv ht2 =
+  from3 (λ t v t2. ending17_ok b kind cv t v t2) 28 21 28
+    (from3 (λ b kind cv. all_below 28 (λ t. all_below 21 (λ v. all_below 28 (λ t2. ending17_ok b kind cv t v t2))))
+      2 3 21 refl b kind cv hb hk hc)
+    t v t2 ht hv ht2
+
+-- 받침 뒤에 모음으로 시작된 형식 형태소가 올 때 (제12항 4, 제13·14·16·17항). ending-standard 에서 제17항 자리를
+-- 뺐던 조건을 없앤 것이다. 굳이[구지] 밭이[바치] 벼훑이[벼훌치] 도 규정대로다.
+pub ending-standard-17 : (hard : Bool) (kind cv t v t2 : ℕ) → kind < 3 → cv < 21 → t < 28 → v < 21 → t2 < 28
+    → kind_ok kind t ≡ true → inserts_n t v t2 ≡ false
+    → ((step hard kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true 12615 (get_or JUNG_SLOT v 0)
+          (get_or JONG_SLOT t2 0)).0 ≡ sound_jamo (before_ending_17 kind t v).0)
+      × ((step hard kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true 12615 (get_or JUNG_SLOT v 0)
+          (get_or JONG_SLOT t2 0)).1 ≡ get_or onset_jamo (before_ending_17 kind t v).1 0)
+ending-standard-17 true kind cv t v t2 hk hc ht hv ht2 hok hn =
+  let ok = ending17-all 1 kind cv t v t2 grind hk hc ht hv ht2 in (grind_qf, grind_qf)
+ending-standard-17 false kind cv t v t2 hk hc ht hv ht2 hok hn =
+  let ok = ending17-all 0 kind cv t v t2 grind hk hc ht hv ht2 in (grind_qf, grind_qf)
+
+-- ── 표준 발음법 제12·18~21·23항: 자음으로 시작하는 뒤 음절 앞 ──────────
+-- 아래 술어 하나하나가 STANDARDS.md 의 차이 하나다. 정리는 이 차이들 밖에서 es-hangul 과 규정이 같다고 말한다.
+
+abbrev pub in_list : ℕ → List ℕ → Bool
+in_list _ [] = false
+in_list x (y ∷ rest) = eqb x y || in_list x rest
+
+-- 규정이 제23항 된소리를 붙이는 자리: 받침소리가 [ㄱ, ㄷ, ㅂ] 이고('ㅎ' 계열 제외) 첫소리가 ㄱ ㄷ ㅂ ㅅ ㅈ
+abbrev pub norm_tenses : ℕ → ℕ → Bool
+norm_tenses t l =
+  not (h_final t) && (in_list (representative t) [ 1, 7, 17 ] && in_list l [ 0, 3, 7, 9, 12 ])
+
+-- [차이 D23] 뒤 음절 받침이 겹받침이면 es-hangul 은 제23항 된소리를 붙이지 않는다. 책값[책깝] → [책갑]
+abbrev pub d23 : Bool → ℕ → ℕ → ℕ → Bool
+d23 hard t l t2 = hard && (norm_tenses t l && is_double t2)
+
+-- [차이 D24] es-hangul 은 받침 ㄴ ㄵ ㅁ ㄻ ㄾ 뒤 ㄱ ㄷ ㅅ ㅈ, ㄼ 뒤 ㄱ ㄷ ㅂ ㅅ ㅈ 을 늘 된소리로 낸다
+-- (제24·25항은 용언 어간 + 어미일 때만). 감기[감기](제21항의 예) → [감끼], 안기다[안기다](제24항 다만) → [안끼다]
+abbrev pub d24 : Bool → ℕ → ℕ → ℕ → Bool
+d24 hard t l t2 =
+  hard && (not (is_double t2)
+  && ((in_list t [ 4, 5, 16, 10, 13 ] && in_list l [ 0, 3, 9, 12 ]) || (eqb t 11 && in_list l [ 0, 3, 7, 9, 12 ])))
+
+-- [차이 D19] 겹받침·ㄲ·ㅋ·ㅍ 뒤 'ㄹ' 을 [ㄴ] 으로 바꾸지 않는다 (제19항 붙임은 대표음 뒤에서 일어난다).
+-- 닭라면[당나면] → [닥라면]
+abbrev pub d19 : ℕ → ℕ → Bool
+d19 t l = eqb l 5 && in_list t [ 2, 3, 9, 24, 14, 18, 26, 10 ]
+
+-- [차이 D20] 'ㄵ, ㄶ' + 'ㄹ', 'ㄼ, ㄽ' + 'ㄴ' 에서 유음화를 하지 않는다. 넓네[널레] → [넘네] (ㄼ 을 [ㅂ] 으로 봄)
+abbrev pub d20 : ℕ → ℕ → Bool
+d20 t l = (eqb l 5 && in_list t [ 5, 6 ]) || (eqb l 2 && in_list t [ 11, 12 ])
+
+-- [차이 D18] 'ㄼ' + 'ㅁ' 을 [ㅁㅁ] 으로 낸다 (제10항은 [ㄹ]). 여덟명 → [여덤명]
+abbrev pub d18 : ℕ → ℕ → Bool
+d18 t l = eqb t 11 && eqb l 6
+
+-- [차이 D12] 'ㄲ, ㄳ, ㅋ, ㄿ, ㅄ, ㅍ' + 'ㅎ' 을 합치지 않는다 (해설: 대표음으로 바꾼 뒤 'ㅎ' 과 축약).
+-- 값하다[가파다] → [갑하다], 부엌하고[부어카고] → [부억하고]
+abbrev pub d12 : ℕ → ℕ → Bool
+d12 t l = eqb l 18 && in_list t [ 2, 3, 24, 14, 18, 26 ]
+
+-- [차이 F-ㅎ] 받침 'ㅎ' 뒤에 제12항 본문이 정하지 않은 첫소리 (ㄲ ㄸ ㄹ ㅂ ㅃ ㅆ ㅉ ㅊ ㅋ ㅌ ㅍ ㅎ):
+-- es-hangul 은 'ㅎ' 을 지우고, 해설은 [ㄷ] 으로 바꾼 뒤 이어 간다.
+abbrev pub d12h : ℕ → ℕ → Bool
+d12h t l = eqb t 27 && not (in_list l [ 0, 3, 12, 9, 2, 6, 11 ])
+
+abbrev pub differs : Bool → ℕ → ℕ → ℕ → Bool
+differs hard t l t2 = d23 hard t l t2 || (d24 hard t l t2 || (d19 t l || (d20 t l || (d18 t l || (d12 t l || d12h t l)))))
+
+abbrev pub consonant_ok : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+consonant_ok b kind cv t l v t2 =
+  eqb l 11 || (differs (eqb b 1) t l t2
+  || (eqb (step (eqb b 1) kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true (get_or onset_jamo l 0)
+            (get_or JUNG_SLOT v 0) (get_or JONG_SLOT t2 0)).0 (sound_jamo (before_consonant (eqb b 1) t l v).0)
+      && eqb (step (eqb b 1) kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true (get_or onset_jamo l 0)
+            (get_or JUNG_SLOT v 0) (get_or JONG_SLOT t2 0)).1 (get_or onset_jamo (before_consonant (eqb b 1) t l v).1 0)))
+
+abbrev pub consonant_rest : ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+consonant_rest b kind cv t l = all_below 21 (λ v. all_below 28 (λ t2. consonant_ok b kind cv t l v t2))
+
+-- 한 번의 계산이 AnTT 의 단계 한도(작업 하나에 5천만 단계)를 넘지 않도록 (경음화, 자모 이름 종류, 앞 모음)마다
+-- 나눠 계산하고(126개, 하나에 31만 경우), 아래 add_one 으로 앞 모음 21개를 이어 붙인다.
+abbrev pub consonant_slice : ℕ → ℕ → ℕ → Bool
+consonant_slice b kind cv = all_below 28 (λ t. all_below 19 (λ l. consonant_rest b kind cv t l))
+
+pub cases_lt : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+cases_lt _ _ = grind
+
+pub none_below : (P : ℕ → Bool) (k : ℕ) → k < 0 → P k ≡ true
+none_below P k h = grind
+
+pub add_one : (P : ℕ → Bool) (n : ℕ) → ((k : ℕ) → k < n → P k ≡ true) → P n ≡ true
+    → (k : ℕ) → k < n + 1 → P k ≡ true
+add_one P n prev here k h = elim (cases_lt k n) [
+    inl below ↦ prev k below
+  | inr above ↦ let e : n ≡ k = grind_qf in subst (λ m. P m ≡ true) e here
+  ]
+
+pub slice-0-0-0 : consonant_slice 0 0 0 ≡ true
+slice-0-0-0 = refl
+
+pub slice-0-0-1 : consonant_slice 0 0 1 ≡ true
+slice-0-0-1 = refl
+
+pub slice-0-0-2 : consonant_slice 0 0 2 ≡ true
+slice-0-0-2 = refl
+
+pub slice-0-0-3 : consonant_slice 0 0 3 ≡ true
+slice-0-0-3 = refl
+
+pub slice-0-0-4 : consonant_slice 0 0 4 ≡ true
+slice-0-0-4 = refl
+
+pub slice-0-0-5 : consonant_slice 0 0 5 ≡ true
+slice-0-0-5 = refl
+
+pub slice-0-0-6 : consonant_slice 0 0 6 ≡ true
+slice-0-0-6 = refl
+
+pub slice-0-0-7 : consonant_slice 0 0 7 ≡ true
+slice-0-0-7 = refl
+
+pub slice-0-0-8 : consonant_slice 0 0 8 ≡ true
+slice-0-0-8 = refl
+
+pub slice-0-0-9 : consonant_slice 0 0 9 ≡ true
+slice-0-0-9 = refl
+
+pub slice-0-0-10 : consonant_slice 0 0 10 ≡ true
+slice-0-0-10 = refl
+
+pub slice-0-0-11 : consonant_slice 0 0 11 ≡ true
+slice-0-0-11 = refl
+
+pub slice-0-0-12 : consonant_slice 0 0 12 ≡ true
+slice-0-0-12 = refl
+
+pub slice-0-0-13 : consonant_slice 0 0 13 ≡ true
+slice-0-0-13 = refl
+
+pub slice-0-0-14 : consonant_slice 0 0 14 ≡ true
+slice-0-0-14 = refl
+
+pub slice-0-0-15 : consonant_slice 0 0 15 ≡ true
+slice-0-0-15 = refl
+
+pub slice-0-0-16 : consonant_slice 0 0 16 ≡ true
+slice-0-0-16 = refl
+
+pub slice-0-0-17 : consonant_slice 0 0 17 ≡ true
+slice-0-0-17 = refl
+
+pub slice-0-0-18 : consonant_slice 0 0 18 ≡ true
+slice-0-0-18 = refl
+
+pub slice-0-0-19 : consonant_slice 0 0 19 ≡ true
+slice-0-0-19 = refl
+
+pub slice-0-0-20 : consonant_slice 0 0 20 ≡ true
+slice-0-0-20 = refl
+
+pub vowels-0-0 : (cv : ℕ) → cv < 21 → consonant_slice 0 0 cv ≡ true
+vowels-0-0 = add_one (consonant_slice 0 0) 20 (add_one (consonant_slice 0 0) 19 (add_one (consonant_slice 0 0) 18 (add_one (consonant_slice 0 0) 17 (add_one (consonant_slice 0 0) 16 (add_one (consonant_slice 0 0) 15 (add_one (consonant_slice 0 0) 14 (add_one (consonant_slice 0 0) 13 (add_one (consonant_slice 0 0) 12 (add_one (consonant_slice 0 0) 11 (add_one (consonant_slice 0 0) 10 (add_one (consonant_slice 0 0) 9 (add_one (consonant_slice 0 0) 8 (add_one (consonant_slice 0 0) 7 (add_one (consonant_slice 0 0) 6 (add_one (consonant_slice 0 0) 5 (add_one (consonant_slice 0 0) 4 (add_one (consonant_slice 0 0) 3 (add_one (consonant_slice 0 0) 2 (add_one (consonant_slice 0 0) 1 (add_one (consonant_slice 0 0) 0 (none_below (consonant_slice 0 0)) slice-0-0-0) slice-0-0-1) slice-0-0-2) slice-0-0-3) slice-0-0-4) slice-0-0-5) slice-0-0-6) slice-0-0-7) slice-0-0-8) slice-0-0-9) slice-0-0-10) slice-0-0-11) slice-0-0-12) slice-0-0-13) slice-0-0-14) slice-0-0-15) slice-0-0-16) slice-0-0-17) slice-0-0-18) slice-0-0-19) slice-0-0-20
+
+pub slice-0-1-0 : consonant_slice 0 1 0 ≡ true
+slice-0-1-0 = refl
+
+pub slice-0-1-1 : consonant_slice 0 1 1 ≡ true
+slice-0-1-1 = refl
+
+pub slice-0-1-2 : consonant_slice 0 1 2 ≡ true
+slice-0-1-2 = refl
+
+pub slice-0-1-3 : consonant_slice 0 1 3 ≡ true
+slice-0-1-3 = refl
+
+pub slice-0-1-4 : consonant_slice 0 1 4 ≡ true
+slice-0-1-4 = refl
+
+pub slice-0-1-5 : consonant_slice 0 1 5 ≡ true
+slice-0-1-5 = refl
+
+pub slice-0-1-6 : consonant_slice 0 1 6 ≡ true
+slice-0-1-6 = refl
+
+pub slice-0-1-7 : consonant_slice 0 1 7 ≡ true
+slice-0-1-7 = refl
+
+pub slice-0-1-8 : consonant_slice 0 1 8 ≡ true
+slice-0-1-8 = refl
+
+pub slice-0-1-9 : consonant_slice 0 1 9 ≡ true
+slice-0-1-9 = refl
+
+pub slice-0-1-10 : consonant_slice 0 1 10 ≡ true
+slice-0-1-10 = refl
+
+pub slice-0-1-11 : consonant_slice 0 1 11 ≡ true
+slice-0-1-11 = refl
+
+pub slice-0-1-12 : consonant_slice 0 1 12 ≡ true
+slice-0-1-12 = refl
+
+pub slice-0-1-13 : consonant_slice 0 1 13 ≡ true
+slice-0-1-13 = refl
+
+pub slice-0-1-14 : consonant_slice 0 1 14 ≡ true
+slice-0-1-14 = refl
+
+pub slice-0-1-15 : consonant_slice 0 1 15 ≡ true
+slice-0-1-15 = refl
+
+pub slice-0-1-16 : consonant_slice 0 1 16 ≡ true
+slice-0-1-16 = refl
+
+pub slice-0-1-17 : consonant_slice 0 1 17 ≡ true
+slice-0-1-17 = refl
+
+pub slice-0-1-18 : consonant_slice 0 1 18 ≡ true
+slice-0-1-18 = refl
+
+pub slice-0-1-19 : consonant_slice 0 1 19 ≡ true
+slice-0-1-19 = refl
+
+pub slice-0-1-20 : consonant_slice 0 1 20 ≡ true
+slice-0-1-20 = refl
+
+pub vowels-0-1 : (cv : ℕ) → cv < 21 → consonant_slice 0 1 cv ≡ true
+vowels-0-1 = add_one (consonant_slice 0 1) 20 (add_one (consonant_slice 0 1) 19 (add_one (consonant_slice 0 1) 18 (add_one (consonant_slice 0 1) 17 (add_one (consonant_slice 0 1) 16 (add_one (consonant_slice 0 1) 15 (add_one (consonant_slice 0 1) 14 (add_one (consonant_slice 0 1) 13 (add_one (consonant_slice 0 1) 12 (add_one (consonant_slice 0 1) 11 (add_one (consonant_slice 0 1) 10 (add_one (consonant_slice 0 1) 9 (add_one (consonant_slice 0 1) 8 (add_one (consonant_slice 0 1) 7 (add_one (consonant_slice 0 1) 6 (add_one (consonant_slice 0 1) 5 (add_one (consonant_slice 0 1) 4 (add_one (consonant_slice 0 1) 3 (add_one (consonant_slice 0 1) 2 (add_one (consonant_slice 0 1) 1 (add_one (consonant_slice 0 1) 0 (none_below (consonant_slice 0 1)) slice-0-1-0) slice-0-1-1) slice-0-1-2) slice-0-1-3) slice-0-1-4) slice-0-1-5) slice-0-1-6) slice-0-1-7) slice-0-1-8) slice-0-1-9) slice-0-1-10) slice-0-1-11) slice-0-1-12) slice-0-1-13) slice-0-1-14) slice-0-1-15) slice-0-1-16) slice-0-1-17) slice-0-1-18) slice-0-1-19) slice-0-1-20
+
+pub slice-0-2-0 : consonant_slice 0 2 0 ≡ true
+slice-0-2-0 = refl
+
+pub slice-0-2-1 : consonant_slice 0 2 1 ≡ true
+slice-0-2-1 = refl
+
+pub slice-0-2-2 : consonant_slice 0 2 2 ≡ true
+slice-0-2-2 = refl
+
+pub slice-0-2-3 : consonant_slice 0 2 3 ≡ true
+slice-0-2-3 = refl
+
+pub slice-0-2-4 : consonant_slice 0 2 4 ≡ true
+slice-0-2-4 = refl
+
+pub slice-0-2-5 : consonant_slice 0 2 5 ≡ true
+slice-0-2-5 = refl
+
+pub slice-0-2-6 : consonant_slice 0 2 6 ≡ true
+slice-0-2-6 = refl
+
+pub slice-0-2-7 : consonant_slice 0 2 7 ≡ true
+slice-0-2-7 = refl
+
+pub slice-0-2-8 : consonant_slice 0 2 8 ≡ true
+slice-0-2-8 = refl
+
+pub slice-0-2-9 : consonant_slice 0 2 9 ≡ true
+slice-0-2-9 = refl
+
+pub slice-0-2-10 : consonant_slice 0 2 10 ≡ true
+slice-0-2-10 = refl
+
+pub slice-0-2-11 : consonant_slice 0 2 11 ≡ true
+slice-0-2-11 = refl
+
+pub slice-0-2-12 : consonant_slice 0 2 12 ≡ true
+slice-0-2-12 = refl
+
+pub slice-0-2-13 : consonant_slice 0 2 13 ≡ true
+slice-0-2-13 = refl
+
+pub slice-0-2-14 : consonant_slice 0 2 14 ≡ true
+slice-0-2-14 = refl
+
+pub slice-0-2-15 : consonant_slice 0 2 15 ≡ true
+slice-0-2-15 = refl
+
+pub slice-0-2-16 : consonant_slice 0 2 16 ≡ true
+slice-0-2-16 = refl
+
+pub slice-0-2-17 : consonant_slice 0 2 17 ≡ true
+slice-0-2-17 = refl
+
+pub slice-0-2-18 : consonant_slice 0 2 18 ≡ true
+slice-0-2-18 = refl
+
+pub slice-0-2-19 : consonant_slice 0 2 19 ≡ true
+slice-0-2-19 = refl
+
+pub slice-0-2-20 : consonant_slice 0 2 20 ≡ true
+slice-0-2-20 = refl
+
+pub vowels-0-2 : (cv : ℕ) → cv < 21 → consonant_slice 0 2 cv ≡ true
+vowels-0-2 = add_one (consonant_slice 0 2) 20 (add_one (consonant_slice 0 2) 19 (add_one (consonant_slice 0 2) 18 (add_one (consonant_slice 0 2) 17 (add_one (consonant_slice 0 2) 16 (add_one (consonant_slice 0 2) 15 (add_one (consonant_slice 0 2) 14 (add_one (consonant_slice 0 2) 13 (add_one (consonant_slice 0 2) 12 (add_one (consonant_slice 0 2) 11 (add_one (consonant_slice 0 2) 10 (add_one (consonant_slice 0 2) 9 (add_one (consonant_slice 0 2) 8 (add_one (consonant_slice 0 2) 7 (add_one (consonant_slice 0 2) 6 (add_one (consonant_slice 0 2) 5 (add_one (consonant_slice 0 2) 4 (add_one (consonant_slice 0 2) 3 (add_one (consonant_slice 0 2) 2 (add_one (consonant_slice 0 2) 1 (add_one (consonant_slice 0 2) 0 (none_below (consonant_slice 0 2)) slice-0-2-0) slice-0-2-1) slice-0-2-2) slice-0-2-3) slice-0-2-4) slice-0-2-5) slice-0-2-6) slice-0-2-7) slice-0-2-8) slice-0-2-9) slice-0-2-10) slice-0-2-11) slice-0-2-12) slice-0-2-13) slice-0-2-14) slice-0-2-15) slice-0-2-16) slice-0-2-17) slice-0-2-18) slice-0-2-19) slice-0-2-20
+
+pub slice-1-0-0 : consonant_slice 1 0 0 ≡ true
+slice-1-0-0 = refl
+
+pub slice-1-0-1 : consonant_slice 1 0 1 ≡ true
+slice-1-0-1 = refl
+
+pub slice-1-0-2 : consonant_slice 1 0 2 ≡ true
+slice-1-0-2 = refl
+
+pub slice-1-0-3 : consonant_slice 1 0 3 ≡ true
+slice-1-0-3 = refl
+
+pub slice-1-0-4 : consonant_slice 1 0 4 ≡ true
+slice-1-0-4 = refl
+
+pub slice-1-0-5 : consonant_slice 1 0 5 ≡ true
+slice-1-0-5 = refl
+
+pub slice-1-0-6 : consonant_slice 1 0 6 ≡ true
+slice-1-0-6 = refl
+
+pub slice-1-0-7 : consonant_slice 1 0 7 ≡ true
+slice-1-0-7 = refl
+
+pub slice-1-0-8 : consonant_slice 1 0 8 ≡ true
+slice-1-0-8 = refl
+
+pub slice-1-0-9 : consonant_slice 1 0 9 ≡ true
+slice-1-0-9 = refl
+
+pub slice-1-0-10 : consonant_slice 1 0 10 ≡ true
+slice-1-0-10 = refl
+
+pub slice-1-0-11 : consonant_slice 1 0 11 ≡ true
+slice-1-0-11 = refl
+
+pub slice-1-0-12 : consonant_slice 1 0 12 ≡ true
+slice-1-0-12 = refl
+
+pub slice-1-0-13 : consonant_slice 1 0 13 ≡ true
+slice-1-0-13 = refl
+
+pub slice-1-0-14 : consonant_slice 1 0 14 ≡ true
+slice-1-0-14 = refl
+
+pub slice-1-0-15 : consonant_slice 1 0 15 ≡ true
+slice-1-0-15 = refl
+
+pub slice-1-0-16 : consonant_slice 1 0 16 ≡ true
+slice-1-0-16 = refl
+
+pub slice-1-0-17 : consonant_slice 1 0 17 ≡ true
+slice-1-0-17 = refl
+
+pub slice-1-0-18 : consonant_slice 1 0 18 ≡ true
+slice-1-0-18 = refl
+
+pub slice-1-0-19 : consonant_slice 1 0 19 ≡ true
+slice-1-0-19 = refl
+
+pub slice-1-0-20 : consonant_slice 1 0 20 ≡ true
+slice-1-0-20 = refl
+
+pub vowels-1-0 : (cv : ℕ) → cv < 21 → consonant_slice 1 0 cv ≡ true
+vowels-1-0 = add_one (consonant_slice 1 0) 20 (add_one (consonant_slice 1 0) 19 (add_one (consonant_slice 1 0) 18 (add_one (consonant_slice 1 0) 17 (add_one (consonant_slice 1 0) 16 (add_one (consonant_slice 1 0) 15 (add_one (consonant_slice 1 0) 14 (add_one (consonant_slice 1 0) 13 (add_one (consonant_slice 1 0) 12 (add_one (consonant_slice 1 0) 11 (add_one (consonant_slice 1 0) 10 (add_one (consonant_slice 1 0) 9 (add_one (consonant_slice 1 0) 8 (add_one (consonant_slice 1 0) 7 (add_one (consonant_slice 1 0) 6 (add_one (consonant_slice 1 0) 5 (add_one (consonant_slice 1 0) 4 (add_one (consonant_slice 1 0) 3 (add_one (consonant_slice 1 0) 2 (add_one (consonant_slice 1 0) 1 (add_one (consonant_slice 1 0) 0 (none_below (consonant_slice 1 0)) slice-1-0-0) slice-1-0-1) slice-1-0-2) slice-1-0-3) slice-1-0-4) slice-1-0-5) slice-1-0-6) slice-1-0-7) slice-1-0-8) slice-1-0-9) slice-1-0-10) slice-1-0-11) slice-1-0-12) slice-1-0-13) slice-1-0-14) slice-1-0-15) slice-1-0-16) slice-1-0-17) slice-1-0-18) slice-1-0-19) slice-1-0-20
+
+pub slice-1-1-0 : consonant_slice 1 1 0 ≡ true
+slice-1-1-0 = refl
+
+pub slice-1-1-1 : consonant_slice 1 1 1 ≡ true
+slice-1-1-1 = refl
+
+pub slice-1-1-2 : consonant_slice 1 1 2 ≡ true
+slice-1-1-2 = refl
+
+pub slice-1-1-3 : consonant_slice 1 1 3 ≡ true
+slice-1-1-3 = refl
+
+pub slice-1-1-4 : consonant_slice 1 1 4 ≡ true
+slice-1-1-4 = refl
+
+pub slice-1-1-5 : consonant_slice 1 1 5 ≡ true
+slice-1-1-5 = refl
+
+pub slice-1-1-6 : consonant_slice 1 1 6 ≡ true
+slice-1-1-6 = refl
+
+pub slice-1-1-7 : consonant_slice 1 1 7 ≡ true
+slice-1-1-7 = refl
+
+pub slice-1-1-8 : consonant_slice 1 1 8 ≡ true
+slice-1-1-8 = refl
+
+pub slice-1-1-9 : consonant_slice 1 1 9 ≡ true
+slice-1-1-9 = refl
+
+pub slice-1-1-10 : consonant_slice 1 1 10 ≡ true
+slice-1-1-10 = refl
+
+pub slice-1-1-11 : consonant_slice 1 1 11 ≡ true
+slice-1-1-11 = refl
+
+pub slice-1-1-12 : consonant_slice 1 1 12 ≡ true
+slice-1-1-12 = refl
+
+pub slice-1-1-13 : consonant_slice 1 1 13 ≡ true
+slice-1-1-13 = refl
+
+pub slice-1-1-14 : consonant_slice 1 1 14 ≡ true
+slice-1-1-14 = refl
+
+pub slice-1-1-15 : consonant_slice 1 1 15 ≡ true
+slice-1-1-15 = refl
+
+pub slice-1-1-16 : consonant_slice 1 1 16 ≡ true
+slice-1-1-16 = refl
+
+pub slice-1-1-17 : consonant_slice 1 1 17 ≡ true
+slice-1-1-17 = refl
+
+pub slice-1-1-18 : consonant_slice 1 1 18 ≡ true
+slice-1-1-18 = refl
+
+pub slice-1-1-19 : consonant_slice 1 1 19 ≡ true
+slice-1-1-19 = refl
+
+pub slice-1-1-20 : consonant_slice 1 1 20 ≡ true
+slice-1-1-20 = refl
+
+pub vowels-1-1 : (cv : ℕ) → cv < 21 → consonant_slice 1 1 cv ≡ true
+vowels-1-1 = add_one (consonant_slice 1 1) 20 (add_one (consonant_slice 1 1) 19 (add_one (consonant_slice 1 1) 18 (add_one (consonant_slice 1 1) 17 (add_one (consonant_slice 1 1) 16 (add_one (consonant_slice 1 1) 15 (add_one (consonant_slice 1 1) 14 (add_one (consonant_slice 1 1) 13 (add_one (consonant_slice 1 1) 12 (add_one (consonant_slice 1 1) 11 (add_one (consonant_slice 1 1) 10 (add_one (consonant_slice 1 1) 9 (add_one (consonant_slice 1 1) 8 (add_one (consonant_slice 1 1) 7 (add_one (consonant_slice 1 1) 6 (add_one (consonant_slice 1 1) 5 (add_one (consonant_slice 1 1) 4 (add_one (consonant_slice 1 1) 3 (add_one (consonant_slice 1 1) 2 (add_one (consonant_slice 1 1) 1 (add_one (consonant_slice 1 1) 0 (none_below (consonant_slice 1 1)) slice-1-1-0) slice-1-1-1) slice-1-1-2) slice-1-1-3) slice-1-1-4) slice-1-1-5) slice-1-1-6) slice-1-1-7) slice-1-1-8) slice-1-1-9) slice-1-1-10) slice-1-1-11) slice-1-1-12) slice-1-1-13) slice-1-1-14) slice-1-1-15) slice-1-1-16) slice-1-1-17) slice-1-1-18) slice-1-1-19) slice-1-1-20
+
+pub slice-1-2-0 : consonant_slice 1 2 0 ≡ true
+slice-1-2-0 = refl
+
+pub slice-1-2-1 : consonant_slice 1 2 1 ≡ true
+slice-1-2-1 = refl
+
+pub slice-1-2-2 : consonant_slice 1 2 2 ≡ true
+slice-1-2-2 = refl
+
+pub slice-1-2-3 : consonant_slice 1 2 3 ≡ true
+slice-1-2-3 = refl
+
+pub slice-1-2-4 : consonant_slice 1 2 4 ≡ true
+slice-1-2-4 = refl
+
+pub slice-1-2-5 : consonant_slice 1 2 5 ≡ true
+slice-1-2-5 = refl
+
+pub slice-1-2-6 : consonant_slice 1 2 6 ≡ true
+slice-1-2-6 = refl
+
+pub slice-1-2-7 : consonant_slice 1 2 7 ≡ true
+slice-1-2-7 = refl
+
+pub slice-1-2-8 : consonant_slice 1 2 8 ≡ true
+slice-1-2-8 = refl
+
+pub slice-1-2-9 : consonant_slice 1 2 9 ≡ true
+slice-1-2-9 = refl
+
+pub slice-1-2-10 : consonant_slice 1 2 10 ≡ true
+slice-1-2-10 = refl
+
+pub slice-1-2-11 : consonant_slice 1 2 11 ≡ true
+slice-1-2-11 = refl
+
+pub slice-1-2-12 : consonant_slice 1 2 12 ≡ true
+slice-1-2-12 = refl
+
+pub slice-1-2-13 : consonant_slice 1 2 13 ≡ true
+slice-1-2-13 = refl
+
+pub slice-1-2-14 : consonant_slice 1 2 14 ≡ true
+slice-1-2-14 = refl
+
+pub slice-1-2-15 : consonant_slice 1 2 15 ≡ true
+slice-1-2-15 = refl
+
+pub slice-1-2-16 : consonant_slice 1 2 16 ≡ true
+slice-1-2-16 = refl
+
+pub slice-1-2-17 : consonant_slice 1 2 17 ≡ true
+slice-1-2-17 = refl
+
+pub slice-1-2-18 : consonant_slice 1 2 18 ≡ true
+slice-1-2-18 = refl
+
+pub slice-1-2-19 : consonant_slice 1 2 19 ≡ true
+slice-1-2-19 = refl
+
+pub slice-1-2-20 : consonant_slice 1 2 20 ≡ true
+slice-1-2-20 = refl
+
+pub vowels-1-2 : (cv : ℕ) → cv < 21 → consonant_slice 1 2 cv ≡ true
+vowels-1-2 = add_one (consonant_slice 1 2) 20 (add_one (consonant_slice 1 2) 19 (add_one (consonant_slice 1 2) 18 (add_one (consonant_slice 1 2) 17 (add_one (consonant_slice 1 2) 16 (add_one (consonant_slice 1 2) 15 (add_one (consonant_slice 1 2) 14 (add_one (consonant_slice 1 2) 13 (add_one (consonant_slice 1 2) 12 (add_one (consonant_slice 1 2) 11 (add_one (consonant_slice 1 2) 10 (add_one (consonant_slice 1 2) 9 (add_one (consonant_slice 1 2) 8 (add_one (consonant_slice 1 2) 7 (add_one (consonant_slice 1 2) 6 (add_one (consonant_slice 1 2) 5 (add_one (consonant_slice 1 2) 4 (add_one (consonant_slice 1 2) 3 (add_one (consonant_slice 1 2) 2 (add_one (consonant_slice 1 2) 1 (add_one (consonant_slice 1 2) 0 (none_below (consonant_slice 1 2)) slice-1-2-0) slice-1-2-1) slice-1-2-2) slice-1-2-3) slice-1-2-4) slice-1-2-5) slice-1-2-6) slice-1-2-7) slice-1-2-8) slice-1-2-9) slice-1-2-10) slice-1-2-11) slice-1-2-12) slice-1-2-13) slice-1-2-14) slice-1-2-15) slice-1-2-16) slice-1-2-17) slice-1-2-18) slice-1-2-19) slice-1-2-20
+
+pub kinds0 : (kind cv : ℕ) → kind < 3 → cv < 21 → consonant_slice 0 kind cv ≡ true
+kinds0 kind cv hk hc = elim (cases_lt kind 1) [
+    inl k0 ↦ let e : 0 ≡ kind = grind_qf in subst (λ x. consonant_slice 0 x cv ≡ true) e (vowels-0-0 cv hc)
+  | inr k1 ↦ elim (cases_lt kind 2) [
+        inl k1' ↦ let e : 1 ≡ kind = grind_qf in subst (λ x. consonant_slice 0 x cv ≡ true) e (vowels-0-1 cv hc)
+      | inr k2 ↦ let e : 2 ≡ kind = grind_qf in subst (λ x. consonant_slice 0 x cv ≡ true) e (vowels-0-2 cv hc)
+      ]
+  ]
+
+pub kinds1 : (kind cv : ℕ) → kind < 3 → cv < 21 → consonant_slice 1 kind cv ≡ true
+kinds1 kind cv hk hc = elim (cases_lt kind 1) [
+    inl k0 ↦ let e : 0 ≡ kind = grind_qf in subst (λ x. consonant_slice 1 x cv ≡ true) e (vowels-1-0 cv hc)
+  | inr k1 ↦ elim (cases_lt kind 2) [
+        inl k1' ↦ let e : 1 ≡ kind = grind_qf in subst (λ x. consonant_slice 1 x cv ≡ true) e (vowels-1-1 cv hc)
+      | inr k2 ↦ let e : 2 ≡ kind = grind_qf in subst (λ x. consonant_slice 1 x cv ≡ true) e (vowels-1-2 cv hc)
+      ]
+  ]
+
+pub vowels : (b kind cv : ℕ) → b < 2 → kind < 3 → cv < 21 → consonant_slice b kind cv ≡ true
+vowels b kind cv hb hk hc = elim (cases_lt b 1) [
+    inl b0 ↦ let eb : 0 ≡ b = grind_qf in subst (λ x. consonant_slice x kind cv ≡ true) eb (kinds0 kind cv hk hc)
+  | inr b1 ↦ let eb : 1 ≡ b = grind_qf in subst (λ x. consonant_slice x kind cv ≡ true) eb (kinds1 kind cv hk hc)
+  ]
+
+pub consonant-all : (b kind cv t l v t2 : ℕ) → b < 2 → kind < 3 → cv < 21 → t < 28 → l < 19 → v < 21 → t2 < 28
+    → consonant_ok b kind cv t l v t2 ≡ true
+consonant-all b kind cv t l v t2 hb hk hc ht hl hv ht2 =
+  from2 (λ v t2. consonant_ok b kind cv t l v t2) 21 28
+    (from2 (λ t l. consonant_rest b kind cv t l) 28 19 (vowels b kind cv hb hk hc) t l ht hl) v t2 hv ht2
+
+-- 받침 뒤에 자음으로 시작하는 음절이 올 때, es-hangul 의 받침·첫소리는 규정(제12항 1~3·붙임1, 제18~20항, 제23항)과 같다.
+-- 조건: 뒤 첫소리가 'ㅇ' 이 아니고, 위의 차이(D23 D24 D19 D20 D18 D12 F-ㅎ) 가운데 어느 것도 아니다.
+pub consonant-standard : (hard : Bool) (kind cv t l v t2 : ℕ) → kind < 3 → cv < 21 → t < 28 → l < 19 → v < 21 → t2 < 28
+    → eqb l 11 ≡ false → differs hard t l t2 ≡ false
+    → ((step hard kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true (get_or onset_jamo l 0) (get_or JUNG_SLOT v 0)
+          (get_or JONG_SLOT t2 0)).0 ≡ sound_jamo (before_consonant hard t l v).0)
+      × ((step hard kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true (get_or onset_jamo l 0) (get_or JUNG_SLOT v 0)
+          (get_or JONG_SLOT t2 0)).1 ≡ get_or onset_jamo (before_consonant hard t l v).1 0)
+consonant-standard true kind cv t l v t2 hk hc ht hl hv ht2 ho hd =
+  let ok = consonant-all 1 kind cv t l v t2 grind hk hc ht hl hv ht2 in (grind_qf, grind_qf)
+consonant-standard false kind cv t l v t2 hk hc ht hl hv ht2 ho hd =
+  let ok = consonant-all 0 kind cv t l v t2 grind hk hc ht hl hv ht2 in (grind_qf, grind_qf)
+
+-- 차이의 예를 계산으로 확인한다 (es-hangul 결과, 규정 결과).
+-- D23 책값: 받침 ㄱ + 'ㄱ', 뒤 받침 ㅄ. es-hangul (ㄱ, ㄱ), 규정 (ㄱ, ㄲ)
+pub d23-witness : (step true 0 12624 12593 true 12593 12623 826421573 ≡ (12593, 12593))
+    × (before_consonant true 1 0 0 ≡ (1, 1))
+d23-witness = (refl, refl)
+
+-- D24 감기: 받침 ㅁ + 'ㄱ'. es-hangul (ㅁ, ㄲ), 규정 (ㅁ, ㄱ)
+pub d24-witness : (step true 0 12623 12609 true 12593 12643 0 ≡ (12609, 12594)) × (before_consonant true 16 0 20 ≡ (16, 0))
+d24-witness = (refl, refl)
+
+-- D12 값하다: 받침 ㅄ + 'ㅎ'. es-hangul (ㅂ, ㅎ), 규정 (없음, ㅍ)
+pub d12-witness : (step true 0 12623 826421573 true 12622 12623 0 ≡ (12610, 12622)) × (before_consonant true 18 18 0 ≡ (0, 17))
+d12-witness = (refl, refl)
