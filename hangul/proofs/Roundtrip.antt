@@ -1,0 +1,282 @@
+-- 왕복 정리: 완성형 음절만으로 된 글을 풀었다가 다시 조합하면 원래 글이 된다.
+-- 정리는 명세(specs/)의 함수로만 말한다. 코드의 계약이 같은 함수를 쓰므로 코드에도 그대로 선다.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌, ◌≤◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from native.List use get_or
+from native.Bool use all_below, of_all_below
+from Rattle.hangul.specs.Syllable use
+    is_syllable, compose, cho_index, jung_index, jong_index, cho_table, jung_front, jung_back, jong_front,
+    jong_back, cons_front, cons_back, is_consonant, is_vowel, syllable_parts, parts, disassemble
+from Rattle.hangul.specs.Compose use
+    is_jamo, bin, fold, after, assemble_parts, assemble, last_of, init_of, cons_to_cho, jong_of, jong_pair,
+    jong_rest, jong_last, pair_step
+from native.List use length-append, get_or-append_right, take-append, take_of_length-le
+from std.List use append-nil, append_assoc
+
+-- ── 계산으로 확인하는 음절 하나의 사실 ────────────────────────────────
+
+-- o 가 정확히 Some [ d ] 인가
+abbrev pub one_of : Option (List ℕ) → ℕ → Bool
+one_of None _ = false
+one_of (Some []) _ = false
+one_of (Some (x ∷ [])) d = eqb x d
+one_of (Some (_ ∷ (_ ∷ _))) _ = false
+
+-- 음절 d 의 초성 자모, 첫 홑모음, 그 둘을 조합한 글자
+abbrev pub first_jamo : ℕ → ℕ
+first_jamo d = get_or cho_table (cho_index d) 0
+
+abbrev pub first_vowel : ℕ → ℕ
+first_vowel d = get_or jung_front (jung_index d) 0
+
+abbrev pub lead : ℕ → ℕ
+lead d = compose (cho_index d) (first_vowel d - 12623) 0
+
+-- 음절 d 를 푼 것이 초성·첫 모음으로 시작하고, 둘을 조합하면 lead d, 거기서 나머지를 조합하면 d
+abbrev pub tail_ok : ℕ → Bool
+tail_ok d =
+  eqb (get_or (syllable_parts d) 0 0) (first_jamo d)
+  && (eqb (get_or (syllable_parts d) 1 0) (first_vowel d)
+  && (leb 2 (length (syllable_parts d))
+  && (is_vowel (first_vowel d)
+  && (is_jamo (first_vowel d)
+  && (one_of (bin [ first_jamo d ] (first_vowel d)) (lead d)
+  && one_of (fold (Some [ lead d ]) (drop 2 (syllable_parts d))) d)))))
+
+pub tail_ok-all : (i : ℕ) → i < 11172 → tail_ok (44032 + i) ≡ true
+tail_ok-all = of_all_below 11172 (λ i. tail_ok (44032 + i)) refl
+
+pub one_of-eq : (o : Option (List ℕ)) (d : ℕ) → one_of o d ≡ true → o ≡ Some [ d ]
+one_of-eq None d h = grind_qf
+one_of-eq (Some []) d h = grind_qf
+one_of-eq (Some (x ∷ [])) d h = grind_qf
+one_of-eq (Some (x ∷ (y ∷ r))) d h = grind_qf
+
+-- ── 조합 누적값의 앞부분은 손대지 않는다 ─────────────────────────────
+
+pub fold-append : (o : Option (List ℕ)) (xs ys : List ℕ) → fold o (xs ++ ys) ≡ fold (fold o xs) ys
+fold-append None xs ys = refl
+fold-append (Some acc) [] ys = refl
+fold-append (Some acc) (j ∷ r) ys = fold-append (bin acc j) r ys
+
+pub after-after : (p q : List ℕ) (o : Option (List ℕ)) → after p (after q o) ≡ after (p ++ q) o
+after-after p q None = refl
+after-after p q (Some xs) = ap Some (sym (append_assoc p q xs))
+
+pub last-append : (p acc : List ℕ) → 1 ≤ length acc → last_of (p ++ acc) ≡ last_of acc
+last-append p acc h = grind (get_or-append_right p acc 0 (length (p ++ acc) - 1), length-append p acc)
+
+pub init-append : (p acc : List ℕ) → 1 ≤ length acc → init_of (p ++ acc) ≡ p ++ init_of acc
+init-append p acc h = grind (take-append (length (p ++ acc) - 1) p acc, length-append p acc, take_of_length-le p)
+
+pub bin-local : (p acc : List ℕ) (j : ℕ) → 1 ≤ length acc → bin (p ++ acc) j ≡ after p (bin acc j)
+bin-local p acc j h =
+  grind_qf (last-append p acc h, init-append p acc h, after-after p (init_of acc) (pair_step (last_of acc) j),
+    append_assoc p acc [ j ])
+
+pub pair_step-long : (s j : ℕ) (ys : List ℕ) → pair_step s j ≡ Some ys → 1 ≤ length ys
+pair_step-long s j ys h = grind_qf
+
+pub after-long : (p : List ℕ) (o : Option (List ℕ)) (out : List ℕ)
+    → ((ys : List ℕ) → o ≡ Some ys → 1 ≤ length ys) → after p o ≡ Some out → 1 ≤ length out
+after-long p None out k h = grind_qf
+after-long p (Some ys) out k h = grind (k ys refl, length-append p ys)
+
+pub bin-long : (acc : List ℕ) (j : ℕ) (out : List ℕ) → bin acc j ≡ Some out → 1 ≤ length out
+bin-long acc j out h =
+  grind_qf (after-long (init_of acc) (pair_step (last_of acc) j) out (pair_step-long (last_of acc) j), length-append acc [ j ])
+
+pub fold-local-step : (r p : List ℕ) (o : Option (List ℕ))
+    → ((out : List ℕ) → o ≡ Some out → fold (Some (p ++ out)) r ≡ after p (fold (Some out) r))
+    → fold (after p o) r ≡ after p (fold o r)
+fold-local-step r p None k = refl
+fold-local-step r p (Some out) k = k out refl
+
+pub fold-local : (xs p acc : List ℕ) → 1 ≤ length acc → fold (Some (p ++ acc)) xs ≡ after p (fold (Some acc) xs)
+fold-local [] p acc h = refl
+fold-local (j ∷ r) p acc h =
+  ap (λ o. fold o r) (bin-local p acc j h)
+  ∙ fold-local-step r p (bin acc j) (λ out e. fold-local r p out (bin-long acc j out e))
+
+-- ── 음절 번호 ─────────────────────────────────────────────────────────
+
+pub syl-split : (c : ℕ) → is_syllable c ≡ true
+    → (compose (cho_index c) (jung_index c) (jong_index c) ≡ c) × (cho_index c < 19) × (jung_index c < 21)
+      × (jong_index c < 28)
+syl-split c h = (grind, grind, grind, grind)
+
+pub compose-index : (a b t : ℕ) → a < 19 → b < 21 → t < 28
+    → (is_syllable (compose a b t) ≡ true) × (cho_index (compose a b t) ≡ a) × (jung_index (compose a b t) ≡ b)
+      × (jong_index (compose a b t) ≡ t)
+compose-index a b t ha hb ht = (grind, grind, grind, grind)
+
+pub tail_ok-syl : (d : ℕ) → is_syllable d ≡ true → tail_ok d ≡ true
+tail_ok-syl d h =
+  let e : 44032 + (d - 44032) ≡ d = grind in
+  subst (λ x. tail_ok x ≡ true) e (tail_ok-all (d - 44032) grind)
+
+-- ── 앞 음절과 다음 음절의 초성·첫 모음 ───────────────────────────────
+
+-- 받침 t0 인 음절 뒤에 자음 C 가 오면 바뀌는 받침 번호 (0 은 안 바뀜)
+abbrev pub merged : ℕ → ℕ → ℕ
+merged t0 C = cond (eqb t0 0) (jong_of C) (cond (eqb (get_or jong_back t0 0) 0) (jong_pair t0 (jong_of C)) 0)
+
+abbrev pub link_ok : ℕ → ℕ → Bool
+link_ok t0 a =
+  is_jamo (get_or cho_table a 0)
+  && (not (is_vowel (get_or cho_table a 0))
+  && (not (is_syllable (get_or cho_table a 0))
+  && (eqb (get_or cons_back (get_or cho_table a 0 - 12593) 0) 0
+  && (eqb (get_or cons_to_cho (get_or cho_table a 0 - 12593) 19) a
+  && (eqb (merged t0 (get_or cho_table a 0)) 0
+      || (ltb (merged t0 (get_or cho_table a 0)) 28
+          && (eqb (jong_rest (merged t0 (get_or cho_table a 0))) t0
+          && eqb (jong_last (merged t0 (get_or cho_table a 0))) (get_or cho_table a 0))))))))
+
+pub link_ok-all : (t a : ℕ) → t < 28 → a < 19 → link_ok t a ≡ true
+link_ok-all t a ht ha =
+  of_all_below 19 (λ k. link_ok t k) (of_all_below 28 (λ u. all_below 19 (λ k. link_ok u k)) refl t ht) a ha
+
+pub two-step-go : (c d m : ℕ)
+    → is_syllable c ≡ true
+    → (compose (cho_index c) (jung_index c) (jong_index c) ≡ c) × (cho_index c < 19) × (jung_index c < 21)
+      × (jong_index c < 28)
+    → tail_ok d ≡ true
+    → link_ok (jong_index c) (cho_index d) ≡ true
+    → merged (jong_index c) (first_jamo d) ≡ m
+    → fold (Some [ c ]) [ first_jamo d, first_vowel d ] ≡ Some [ c, lead d ]
+two-step-go c d zero hc sc td lk hm = grind_qf
+two-step-go c d (suc k) hc sc td lk hm =
+  let small : suc k < 28 = grind_qf in
+  let ci = compose-index (cho_index c) (jung_index c) (suc k) sc.1 sc.2 small in
+  grind_qf
+
+pub two-step : (c d : ℕ) → is_syllable c ≡ true → is_syllable d ≡ true
+    → fold (Some [ c ]) [ first_jamo d, first_vowel d ] ≡ Some [ c, lead d ]
+two-step c d hc hd =
+  let sc = syl-split c hc in
+  let sd = syl-split d hd in
+  two-step-go c d (merged (jong_index c) (first_jamo d)) hc sc (tail_ok-syl d hd)
+    (link_ok-all (jong_index c) (cho_index d) sc.3 sd.1) refl
+
+-- ── 음절 하나씩 ───────────────────────────────────────────────────────
+
+abbrev pub all_syllables : List ℕ → Bool
+all_syllables [] = true
+all_syllables (c ∷ rest) = is_syllable c && all_syllables rest
+
+pub tail-facts : (d : ℕ) → tail_ok d ≡ true
+    → (get_or (syllable_parts d) 0 0 ≡ first_jamo d) × (get_or (syllable_parts d) 1 0 ≡ first_vowel d)
+      × (2 ≤ length (syllable_parts d))
+      × (one_of (bin [ first_jamo d ] (first_vowel d)) (lead d) ≡ true)
+      × (one_of (fold (Some [ lead d ]) (drop 2 (syllable_parts d))) d ≡ true)
+tail-facts d h = (grind_qf, grind_qf, grind_qf, grind_qf, grind_qf)
+
+pub shape : (xs : List ℕ) (a b : ℕ) → get_or xs 0 0 ≡ a → get_or xs 1 0 ≡ b → 2 ≤ length xs
+    → xs ≡ a ∷ (b ∷ drop 2 xs)
+shape [] a b ha hb hl = absurd omega
+shape (x ∷ []) a b ha hb hl = absurd omega
+shape (x ∷ (y ∷ r)) a b ha hb hl = grind
+
+pub parts-shape : (d : ℕ) → is_syllable d ≡ true
+    → parts d ≡ first_jamo d ∷ (first_vowel d ∷ drop 2 (syllable_parts d))
+parts-shape d h =
+  let f = tail-facts d (tail_ok-syl d h) in
+  let e : parts d ≡ syllable_parts d = grind_qf in
+  e ∙ shape (syllable_parts d) (first_jamo d) (first_vowel d) f.0 f.1 f.2
+
+pub step : (p : List ℕ) (c d : ℕ) → is_syllable c ≡ true → is_syllable d ≡ true
+    → fold (Some (p ++ [ c ])) (parts d) ≡ Some ((p ++ [ c ]) ++ [ d ])
+step p c d hc hd =
+  let f = tail-facts d (tail_ok-syl d hd) in
+  let tl = drop 2 (syllable_parts d) in
+  let one : 1 ≤ length [ c ] = omega in
+  let one' : 1 ≤ length [ lead d ] = omega in
+  ap (λ xs. fold (Some (p ++ [ c ])) xs) (parts-shape d hd)
+  ∙ fold-append (Some (p ++ [ c ])) [ first_jamo d, first_vowel d ] tl
+  ∙ ap (λ o. fold o tl) (fold-local [ first_jamo d, first_vowel d ] p [ c ] one)
+  ∙ ap (λ o. fold (after p o) tl) (two-step c d hc hd)
+  ∙ ap (λ xs. fold (Some xs) tl) (sym (append_assoc p [ c ] [ lead d ]))
+  ∙ fold-local tl (p ++ [ c ]) [ lead d ] one'
+  ∙ ap (λ o. after (p ++ [ c ]) o) (one_of-eq (fold (Some [ lead d ]) tl) d f.4)
+
+pub assemble-from : (rest p : List ℕ) (c : ℕ) → is_syllable c ≡ true → all_syllables rest ≡ true
+    → fold (Some (p ++ [ c ])) (disassemble rest) ≡ Some ((p ++ [ c ]) ++ rest)
+assemble-from [] p c hc hr = ap Some (sym (append-nil (p ++ [ c ])))
+assemble-from (d ∷ rest) p c hc hr =
+  let hd : is_syllable d ≡ true = grind_qf in
+  let hrest : all_syllables rest ≡ true = grind_qf in
+  fold-append (Some (p ++ [ c ])) (parts d) (disassemble rest)
+  ∙ ap (λ o. fold o (disassemble rest)) (step p c d hc hd)
+  ∙ assemble-from rest (p ++ [ c ]) d hd hrest
+  ∙ ap Some (append_assoc (p ++ [ c ]) [ d ] rest)
+
+-- ═══ 정리 1: 완성형 음절만으로 된 글은 assemble 로 그대로 돌아온다 ═══
+-- (명세의 assemble 은 disassemble 한 뒤 조합하는 것이므로, 이것이 "풀었다가 조합하면 원래 글"이다.)
+pub assemble-syllables : (c : ℕ) (rest : List ℕ) → all_syllables (c ∷ rest) ≡ true
+    → assemble (c ∷ rest) ≡ Some (c ∷ rest)
+assemble-syllables c rest h =
+  let hc : is_syllable c ≡ true = grind_qf in
+  let hrest : all_syllables rest ≡ true = grind_qf in
+  let f = tail-facts c (tail_ok-syl c hc) in
+  let tl = drop 2 (syllable_parts c) in
+  ap (λ xs. assemble_parts (xs ++ disassemble rest)) (parts-shape c hc)
+  ∙ ap (λ o. fold o (tl ++ disassemble rest)) (one_of-eq (bin [ first_jamo c ] (first_vowel c)) (lead c) f.3)
+  ∙ fold-append (Some [ lead c ]) tl (disassemble rest)
+  ∙ ap (λ o. fold o (disassemble rest)) (one_of-eq (fold (Some [ lead c ]) tl) c f.4)
+  ∙ assemble-from rest [] c hc hrest
+
+-- 빈 글은 es-hangul 처럼 조합할 것이 없어 None 이다.
+pub assemble-empty : assemble [] ≡ None
+assemble-empty = refl
+
+-- ═══ 홑자모: 음절을 푼 자모는 더 풀리지 않는다 ═══
+
+-- 자모 x 를 풀면 [ x ]
+abbrev pub simple_ok : ℕ → Bool
+simple_ok x = one_of (Some (parts x)) x
+
+abbrev pub all_simple : List ℕ → Bool
+all_simple [] = true
+all_simple (x ∷ rest) = simple_ok x && all_simple rest
+
+pub simple-all : (i : ℕ) → i < 11172 → all_simple (syllable_parts (44032 + i)) ≡ true
+simple-all = of_all_below 11172 (λ i. all_simple (syllable_parts (44032 + i))) refl
+
+pub simple-syl : (d : ℕ) → is_syllable d ≡ true → all_simple (parts d) ≡ true
+simple-syl d h =
+  let e : 44032 + (d - 44032) ≡ d = grind in
+  let e2 : parts d ≡ syllable_parts d = grind_qf in
+  ap all_simple e2 ∙ subst (λ x. all_simple (syllable_parts x) ≡ true) e (simple-all (d - 44032) grind)
+
+pub all_simple-append : (xs ys : List ℕ) → all_simple xs ≡ true → all_simple ys ≡ true → all_simple (xs ++ ys) ≡ true
+all_simple-append [] ys hx hy = hy
+all_simple-append (x ∷ r) ys hx hy =
+  let hr : all_simple r ≡ true = grind_qf in
+  grind_qf (all_simple-append r ys hr hy)
+
+pub simple-disassemble : (s : List ℕ) → all_syllables s ≡ true → all_simple (disassemble s) ≡ true
+simple-disassemble [] h = refl
+simple-disassemble (c ∷ rest) h =
+  let hc : is_syllable c ≡ true = grind_qf in
+  let hr : all_syllables rest ≡ true = grind_qf in
+  all_simple-append (parts c) (disassemble rest) (simple-syl c hc) (simple-disassemble rest hr)
+
+pub disassemble-simple : (xs : List ℕ) → all_simple xs ≡ true → disassemble xs ≡ xs
+disassemble-simple [] h = refl
+disassemble-simple (x ∷ r) h =
+  let hr : all_simple r ≡ true = grind_qf in
+  let hs : Some (parts x) ≡ Some [ x ] = one_of-eq (Some (parts x)) x grind_qf in
+  let hx : parts x ≡ [ x ] = grind_qf in
+  grind_qf (disassemble-simple r hr)
+
+-- 코드 수준의 왕복: 코드의 disassemble 결과를 다시 assemble 에 넣어도 원래 글이다.
+pub assemble-disassemble : (c : ℕ) (rest : List ℕ) → all_syllables (c ∷ rest) ≡ true
+    → assemble (disassemble (c ∷ rest)) ≡ Some (c ∷ rest)
+assemble-disassemble c rest h =
+  ap assemble_parts (disassemble-simple (disassemble (c ∷ rest)) (simple-disassemble (c ∷ rest) h))
+  ∙ assemble-syllables c rest h

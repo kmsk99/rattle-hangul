@@ -69,7 +69,14 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
 - **증명됨**: `hangul` 크레이트의 모든 함수가 각자의 AnTT 명세와 같은 값을 내고, 패닉·오버플로 없이 끝난다(`#![total]`).
   `proved = False`·axiom·`unproved`·`#[partial]`·`unsafe` 없음. `bazel build //hangul:hangul` 통과.
   일부러 틀린 코드(lib.rt `has_batchim`, number.rt `push_amount_step`)는 빌드가 거부했다.
-- **증명 안 됨**: 아래 "정리 후보"의 왕복·단사 정리 전부. 실행 파일 바이트에 대한 정리도 아직 없다 —
+- **명세끼리의 정리** (`proofs/Roundtrip.antt`, 같은 빌드에서 검사):
+  - 분해·조합 왕복 `assemble-syllables`: `all_syllables (c ∷ rest) ≡ true → assemble (c ∷ rest) ≡ Some (c ∷ rest)`.
+    코드 수준 합성 `assemble-disassemble`: `assemble (disassemble s) ≡ Some s` (s 는 비어 있지 않은 완성형 음절 글).
+    빈 글은 `assemble [] ≡ None`. 증명 방법: 음절 11,172개 각각의 사실은 계산(`of_all_below … refl`)으로,
+    앞 음절 받침과 다음 초성이 겹받침을 만들었다가 모음에서 다시 갈라지는 두 걸음은 받침 28 × 초성 19 표 계산과
+    `grind_qf` 로, 누적값의 앞부분이 바뀌지 않는다는 것(`fold-local`)은 귀납으로 보였다.
+    가정을 "음절 또는 자모"로 넓히면 빌드가 거부한다.
+- **증명 안 됨**: 아래 "정리 후보"의 나머지(두벌식 왕복, 단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
   정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
   "표준 발음법대로"를 뜻하지 않는다.
@@ -108,7 +115,7 @@ assemble·removeLastCharacter·getJungseong·getJongseong·keyboard 3종·발음
 ### 정리 후보 (문장만, es-hangul 실물로 반례 0 확인)
 
 - `decompose (compose a b c) = (a, b, c)`, compose 단사.
-- 완성형 음절 문자열 s: `assemble (disassemble s) = s` (1,783만 쌍).
+- ~~완성형 음절 문자열 s: `assemble (disassemble s) = s` (1,783만 쌍).~~ 증명됨 (위).
 - 완성형 음절 문자열 s: `qwerty_to_hangul (hangul_to_qwerty s) = s` (201만).
 - number_to_hangul 단사 (115만).
 
@@ -117,4 +124,4 @@ assemble·removeLastCharacter·getJungseong·getJongseong·keyboard 3종·발음
 - 왕복 정리의 정확한 성립 조건: 완성형 음절 + 공백·비한글 문자까지 넓혀도 성립하는가? 낱자 포함 시 어떤 조건이면 성립하는가?
 - Rattle에 `char` 타입과 UTF-8 슬라이스 경계 계약이 어디까지 있는가 (`&a[i..j]`는 문자 경계 조건만 있음).
 - 겹받침 뒤 모음 연음(`닭` + `ㅣ` → `달기`)을 명세에 넣을지, es-hangul 호환 테스트로만 둘지.
-- AnTT 단계 한계: 11,172개 전수 정리를 계산으로 증명할 때 step limit에 걸리는가.
+- ~~AnTT 단계 한계: 11,172개 전수 정리를 계산으로 증명할 때 step limit에 걸리는가.~~ 걸리지 않는다: `of_all_below 11172 … refl` 이 한 선언 안에서 통과했다 (2026-12-19).
