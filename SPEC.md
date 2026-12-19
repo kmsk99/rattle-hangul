@@ -80,7 +80,12 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     (빈 글 포함). `keys (disassemble s)` 는 `hangul_to_qwerty` 의 계약, `qwerty_to_hangul` 은 그 함수의 계약 명세다.
     음절을 푼 홑자모마다 `letter_of (key_of x) ≡ x` 이고 `parts x ≡ [ x ]` 임을 11,172개 계산으로 보이고,
     분해·조합 왕복으로 넘겼다.
-- **증명 안 됨**: 아래 "정리 후보"의 나머지(단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
+  - 숫자 읽기 단사 `hangul_number-injective` (`proofs/NumberRead.antt`):
+    `n < 10^20 → m < 10^20 → hangul_number n s ≡ hangul_number m s → n ≡ m` (띄어쓰기 s 고정, u64 전체 포함).
+    읽은 글을 수로 되돌리는 `parse_number` 를 명세 쪽에 만들고 `parse_number (hangul_number n s) ≡ n` 을 보였다.
+    0..9999 묶음과 단위(만·억·조·경)의 1만 × 5 경우는 계산으로, 다섯 묶음을 잇는 것은 귀납과 산술로.
+    한계를 10^21 로 넓히거나 되읽기 표를 하나 틀리게 바꾸면 빌드가 거부한다.
+- **증명 안 됨**: 아래 "정리 후보"의 나머지(`decompose (compose …)`, `number_to_hangul_mixed` 단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
   정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
   "표준 발음법대로"를 뜻하지 않는다.
@@ -121,7 +126,7 @@ assemble·removeLastCharacter·getJungseong·getJongseong·keyboard 3종·발음
 - `decompose (compose a b c) = (a, b, c)`, compose 단사.
 - ~~완성형 음절 문자열 s: `assemble (disassemble s) = s` (1,783만 쌍).~~ 증명됨 (위).
 - ~~완성형 음절 문자열 s: `qwerty_to_hangul (hangul_to_qwerty s) = s` (201만).~~ 증명됨 (위).
-- number_to_hangul 단사 (115만).
+- ~~number_to_hangul 단사 (115만).~~ 증명됨 (위, n < 10^20).
 
 ## Open question
 

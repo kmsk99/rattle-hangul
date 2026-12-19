@@ -1,0 +1,182 @@
+-- 숫자 읽기의 단사성: 띄어쓰기 여부를 정하면 서로 다른 수는 서로 다른 글로 읽힌다.
+-- 읽은 글을 다시 수로 되돌리는 함수(parse_number)를 명세 쪽에 만들고, 그것이 hangul_number 의
+-- 왼쪽 역함수임을 보인다. 정리는 명세의 hangul_number 로 말하고, number_to_hangul 의 계약이 그것이다.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌∷◌, ◌≤◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from native.Bool use all_below, of_all_below
+from Rattle.hangul.specs.Number use hangul_number, groups_text, pieces, piece, group_words, unit_word, join, yeong
+
+-- ── 읽은 글을 수로 ────────────────────────────────────────────────────
+
+-- 일..구 → 1..9, 아니면 0
+abbrev pub digit_value : ℕ → ℕ
+digit_value c =
+  cond (eqb c 51068) 1 (cond (eqb c 51060) 2 (cond (eqb c 49340) 3 (cond (eqb c 49324) 4 (cond (eqb c 50724) 5
+    (cond (eqb c 50977) 6 (cond (eqb c 52832) 7 (cond (eqb c 54036) 8 (cond (eqb c 44396) 9 0))))))))
+
+-- 십 백 천
+abbrev pub card_value : ℕ → ℕ
+card_value c = cond (eqb c 49901) 10 (cond (eqb c 48177) 100 (cond (eqb c 52380) 1000 0))
+
+-- 만 억 조 경
+abbrev pub unit_value : ℕ → ℕ
+unit_value c =
+  cond (eqb c 47564) 10000 (cond (eqb c 50613) 100000000 (cond (eqb c 51312) 1000000000000
+    (cond (eqb c 44221) 10000000000000000 0)))
+
+-- 상태: (확정된 값, 지금 묶음의 값, 아직 단위를 못 만난 숫자). 숫자가 없이 십·백·천이 오면 1 로 읽는다.
+abbrev pub read_step : ℕ × ℕ × ℕ → ℕ → ℕ × ℕ × ℕ
+read_step st c =
+  cond (eqb (digit_value c) 0)
+    (cond (eqb (card_value c) 0)
+      (cond (eqb (unit_value c) 0) st (st.0 + (st.1 + st.2) * unit_value c, 0, 0))
+      (st.0, st.1 + cond (eqb st.2 0) 1 st.2 * card_value c, 0))
+    (st.0, st.1, digit_value c)
+
+abbrev pub read : ℕ × ℕ × ℕ → List ℕ → ℕ × ℕ × ℕ
+read st [] = st
+read st (c ∷ rest) = read (read_step st c) rest
+
+abbrev pub parse_number : List ℕ → ℕ
+parse_number text = (read (0, 0, 0) text).0 + (read (0, 0, 0) text).1 + (read (0, 0, 0) text).2
+
+-- ── read 의 성질 ──────────────────────────────────────────────────────
+
+pub read-append : (st : ℕ × ℕ × ℕ) (xs ys : List ℕ) → read st (xs ++ ys) ≡ read (read st xs) ys
+read-append st [] ys = refl
+read-append st (c ∷ r) ys = read-append (read_step st c) r ys
+
+abbrev pub flat : List (List ℕ) → List ℕ
+flat [] = []
+flat (x ∷ rest) = x ++ flat rest
+
+pub flat-append : (a b : List (List ℕ)) → flat (a ++ b) ≡ flat a ++ flat b
+flat-append [] b = refl
+flat-append (x ∷ r) b = ap (λ t. x ++ t) (flat-append r b) ∙ sym (append_assoc x (flat r) (flat b))
+
+pub join-read : (sep : List ℕ) → ((st : ℕ × ℕ × ℕ) → read st sep ≡ st)
+    → (ps : List (List ℕ)) (st : ℕ × ℕ × ℕ) → read st (join sep ps) ≡ read st (flat ps)
+join-read sep quiet [] st = refl
+join-read sep quiet (x ∷ []) st = ap (read st) (sym (append-nil x))
+join-read sep quiet (x ∷ (y ∷ r)) st =
+  read-append st x (sep ++ join sep (y ∷ r))
+  ∙ read-append (read st x) sep (join sep (y ∷ r))
+  ∙ ap (λ s. read s (join sep (y ∷ r))) (quiet (read st x))
+  ∙ join-read sep quiet (y ∷ r) (read st x)
+  ∙ sym (read-append st x (flat (y ∷ r)))
+
+-- 확정된 값은 더해지기만 한다
+pub read-shift : (xs : List ℕ) (t g d : ℕ)
+    → read (t, g, d) xs ≡ (t + (read (0, g, d) xs).0, (read (0, g, d) xs).1, (read (0, g, d) xs).2)
+read-shift [] t g d = grind
+read-shift (c ∷ r) t g d =
+  grind (read-shift r t g (digit_value c), read-shift r t (g + cond (eqb d 0) 1 d * card_value c) 0,
+    read-shift r (t + (g + d) * unit_value c) 0 0, read-shift r (0 + (g + d) * unit_value c) 0 0, read-shift r t g d)
+
+abbrev pub val : ℕ × ℕ × ℕ → ℕ
+val st = st.0 + st.1 + st.2
+
+-- ── 묶음 하나 (0..9999) 는 계산으로 ───────────────────────────────────
+
+-- 묶음 g 뒤에 단위 i(값 u)가 붙은 것을 처음부터 읽으면 (g × u, 0, 0)
+abbrev pub unit_ok : ℕ → ℕ → ℕ → Bool
+unit_ok g i u =
+  eqb (read (0, 0, 0) (group_words g ++ unit_word i)).0 (g * u)
+  && (eqb (read (0, 0, 0) (group_words g ++ unit_word i)).1 0
+  && eqb (read (0, 0, 0) (group_words g ++ unit_word i)).2 0)
+
+abbrev pub chunk_ok : ℕ → Bool
+chunk_ok g =
+  unit_ok g 1 10000 && (unit_ok g 2 100000000 && (unit_ok g 3 1000000000000 && (unit_ok g 4 10000000000000000
+  && eqb (val (read (0, 0, 0) (group_words g ++ unit_word 0))) g)))
+
+pub chunk-all : (g : ℕ) → g < 10000 → chunk_ok g ≡ true
+chunk-all = of_all_below 10000 chunk_ok refl
+
+pub piece-unit : (i u t g : ℕ) → unit_ok g i u ≡ true
+    → read (t, 0, 0) (flat (piece false g i)) ≡ (t + g * u, 0, 0)
+piece-unit i u t g h =
+  grind (read-shift (group_words g ++ unit_word i) t 0 0, append-nil (group_words g ++ unit_word i))
+
+pub piece-last : (t g : ℕ) → eqb (val (read (0, 0, 0) (group_words g ++ unit_word 0))) g ≡ true
+    → val (read (t, 0, 0) (flat (piece false g 0))) ≡ t + g
+piece-last t g h =
+  grind (read-shift (group_words g ++ unit_word 0) t 0 0, append-nil (group_words g ++ unit_word 0))
+
+pub digits-split : (n : ℕ) → n < 100000000000000000000
+    → (n / 10000000000000000 * 10000000000000000 + n / 1000000000000 % 10000 * 1000000000000
+       + n / 100000000 % 10000 * 100000000 + n / 10000 % 10000 * 10000 + n % 10000 ≡ n)
+      × (n / 10000000000000000 < 10000)
+digits-split n h = (grind, grind)
+
+pub quiet-sep : (s : Bool) (st : ℕ × ℕ × ℕ) → read st (cond s [ 32 ] []) ≡ st
+quiet-sep true st = refl
+quiet-sep false st = refl
+
+pub flat-pieces : (n : ℕ)
+    → flat (pieces false n)
+      ≡ flat (piece false (n / 10000000000000000) 4) ++ (flat (piece false (n / 1000000000000 % 10000) 3)
+        ++ (flat (piece false (n / 100000000 % 10000) 2) ++ (flat (piece false (n / 10000 % 10000) 1)
+        ++ flat (piece false (n % 10000) 0))))
+flat-pieces n =
+  let p4 = piece false (n / 10000000000000000) 4 in
+  let p3 = piece false (n / 1000000000000 % 10000) 3 in
+  let p2 = piece false (n / 100000000 % 10000) 2 in
+  let p1 = piece false (n / 10000 % 10000) 1 in
+  let p0 = piece false (n % 10000) 0 in
+  flat-append p4 (p3 ++ (p2 ++ (p1 ++ p0)))
+  ∙ ap (λ t. flat p4 ++ t) (flat-append p3 (p2 ++ (p1 ++ p0)))
+  ∙ ap (λ t. flat p4 ++ (flat p3 ++ t)) (flat-append p2 (p1 ++ p0))
+  ∙ ap (λ t. flat p4 ++ (flat p3 ++ (flat p2 ++ t))) (flat-append p1 p0)
+
+pub parse-groups : (n : ℕ) (s : Bool) → n < 100000000000000000000
+    → parse_number (join (cond s [ 32 ] []) (pieces false n)) ≡ n
+parse-groups n s h =
+  let g4 = n / 10000000000000000 in
+  let g3 = n / 1000000000000 % 10000 in
+  let g2 = n / 100000000 % 10000 in
+  let g1 = n / 10000 % 10000 in
+  let g0 = n % 10000 in
+  let f4 = flat (piece false g4 4) in
+  let f3 = flat (piece false g3 3) in
+  let f2 = flat (piece false g2 2) in
+  let f1 = flat (piece false g1 1) in
+  let f0 = flat (piece false g0 0) in
+  let ds = digits-split n h in
+  let c4 = chunk-all g4 ds.1 in
+  let c3 = chunk-all g3 grind in
+  let c2 = chunk-all g2 grind in
+  let c1 = chunk-all g1 grind in
+  let c0 = chunk-all g0 grind in
+  let s4 = 0 + g4 * 10000000000000000 in
+  let s3 = s4 + g3 * 1000000000000 in
+  let s2 = s3 + g2 * 100000000 in
+  let s1 = s2 + g1 * 10000 in
+  ap val (join-read (cond s [ 32 ] []) (quiet-sep s) (pieces false n) (0, 0, 0))
+  ∙ ap (λ xs. val (read (0, 0, 0) xs)) (flat-pieces n)
+  ∙ ap val (read-append (0, 0, 0) f4 (f3 ++ (f2 ++ (f1 ++ f0))))
+  ∙ ap (λ st. val (read st (f3 ++ (f2 ++ (f1 ++ f0))))) (piece-unit 4 10000000000000000 0 g4 grind_qf)
+  ∙ ap val (read-append (s4, 0, 0) f3 (f2 ++ (f1 ++ f0)))
+  ∙ ap (λ st. val (read st (f2 ++ (f1 ++ f0)))) (piece-unit 3 1000000000000 s4 g3 grind_qf)
+  ∙ ap val (read-append (s3, 0, 0) f2 (f1 ++ f0))
+  ∙ ap (λ st. val (read st (f1 ++ f0))) (piece-unit 2 100000000 s3 g2 grind_qf)
+  ∙ ap val (read-append (s2, 0, 0) f1 f0)
+  ∙ ap (λ st. val (read st f0)) (piece-unit 1 10000 s2 g1 grind_qf)
+  ∙ piece-last s1 g0 grind_qf
+  ∙ grind (ds.0)
+
+-- 읽은 글을 되돌리면 원래 수 (n < 10^20, u64 의 최댓값보다 크다)
+pub parse-hangul_number : (n : ℕ) (s : Bool) → n < 100000000000000000000
+    → parse_number (hangul_number n s) ≡ n
+parse-hangul_number n s h = grind_qf (parse-groups n s h)
+
+-- ═══ 정리 3: 띄어쓰기를 정하면 hangul_number 는 단사다 ═══
+-- number_to_hangul(n, spacing) 의 계약은 hangul_number n spacing 이다.
+pub hangul_number-injective : (n m : ℕ) (s : Bool) → n < 100000000000000000000 → m < 100000000000000000000
+    → hangul_number n s ≡ hangul_number m s → n ≡ m
+hangul_number-injective n m s hn hm e =
+  sym (parse-hangul_number n s hn) ∙ ap parse_number e ∙ parse-hangul_number m s hm

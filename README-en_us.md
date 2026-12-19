@@ -54,14 +54,15 @@ When `bazel build //hangul:hangul` passes:
 - **Safe and terminating**: no panics, integer overflow or out-of-bounds access, and every call returns (`#![total]`).
 - **No escape hatches**: no axioms, `proved = False`, unproved markers or `unsafe`.
 
-The same build checks theorems that relate the specs to each other ([`hangul/proofs/Roundtrip.antt`](hangul/proofs/Roundtrip.antt)).
+The same build checks theorems that relate the specs to each other ([`Roundtrip.antt`](hangul/proofs/Roundtrip.antt), [`NumberRead.antt`](hangul/proofs/NumberRead.antt)).
 
 - **Split–compose round trip**: for every non-empty string `s` of complete syllables, `assemble(disassemble(s)) = Some(s)`. The empty string gives `None`, as in es-hangul.
 - **Dubeolsik round trip**: for every string `s` of complete syllables, including the empty one, `qwerty_to_hangul(hangul_to_qwerty(s)) = Some(s)`. Hangul typed on Dubeolsik comes back as the same text.
+- **Number reading is injective**: with the spacing flag fixed, `number_to_hangul` reads different numbers below 10^20 (all of `u64`) as different text. The proof builds a function that reads the text back into the number.
 
 Not proved yet:
 
-- The injectivity of number reading. Testing found no counterexample, but the proof is the next step.
+- Injectivity of `number_to_hangul_mixed`, and theorems about amount reading (`amount_to_hangul`).
 - Round trips for text with standalone jamo. They do not hold: `ㅗㅏ` becomes `ㅘ`.
 - Theorems about the executable. Today's theorems are about the library.
 - The pronunciation spec follows es-hangul's rule pipeline, so "behaves as specified" does not mean "follows the official standard pronunciation rules".
@@ -113,7 +114,6 @@ bazel run //examples/usage           # run the example
 
 ## Next steps
 
-- `number_to_hangul` is injective
 - Theorems about the executable
 
 ## Contact
