@@ -9,6 +9,19 @@ The difference is that **every function comes with a proof**. Each one behaves e
 
 > Rattle is a research preview from Anthropic and has not been security audited. This library is experimental too.
 
+## What it found in es-hangul
+
+While proving es-hangul equal to a second spec written from the official Korean Standard Pronunciation rules, the proofs failed at words es-hangul reads differently from the rules.
+
+| Word | es-hangul | Official rules |
+|---|---|---|
+| 책값 | [책갑] | [책깝] (Article 23) |
+| 닭라면 | [닥라면] | [당나면] (Article 19, note) |
+| 값하다 | [갑하다] | [가파다] (Article 12, note 1) |
+| 히읗보다 | [히으보다] | [히읃뽀다] (Article 12, commentary) |
+
+The causes and fixes were reported upstream as issue [#417](https://github.com/toss/es-hangul/issues/417) and PR [#418](https://github.com/toss/es-hangul/pull/418). The full list is in [STANDARDS.md](STANDARDS.md) (Korean).
+
 ## Examples
 
 All functions take slices of Unicode code points (`u32`).
@@ -16,6 +29,7 @@ All functions take slices of Unicode code points (`u32`).
 ```rust
 use hangul::combine::{josa, JOSA_EUL_REUL, JOSA_I_GA};
 use hangul::{get_choseong, keyboard, pronunciation};
+// cps: helper turning a string into a Vec<u32> of code points (defined in examples/usage)
 
 // Initial-consonant search
 let search_word = cps("라면");
@@ -59,17 +73,30 @@ The same build checks theorems that relate the specs to each other ([`Roundtrip.
 - **Split–compose round trip**: for every non-empty string `s` of complete syllables, `assemble(disassemble(s)) = Some(s)`. The empty string gives `None`, as in es-hangul.
 - **Dubeolsik round trip**: for every string `s` of complete syllables, including the empty one, `qwerty_to_hangul(hangul_to_qwerty(s)) = Some(s)`. Hangul typed on Dubeolsik comes back as the same text.
 - **Number reading is injective**: with the spacing flag fixed, `number_to_hangul` reads different numbers below 10^20 (all of `u64`) as different text. The proof builds a function that reads the text back into the number. The same method proves `number_to_hangul_mixed` (the 1,234만 5,678 form with Arabic digits) injective as well ([`NumberMixed.antt`](hangul/proofs/NumberMixed.antt)).
-- **Amount reading** (`amount_to_hangul` is deprecated in es-hangul; use `number_to_hangul` instead): for positive integers below 10^20, `amount_to_hangul` equals `number_to_hangul` with a leading '일' added (1000 → 일천). The exception is a bug in es-hangul's amountToHangul, copied here: when a group other than the first is of the form 1000, 1100, 1010, 10 …, it drops that group's 만/억/조 (110000000 → 일억천). The theorem excludes exactly that case, and outside it amount reading is proved injective. Because of the bug it is not injective overall, and a proved example shows this (10000001101010 and 10011010100000 both read 일십조백십천십, [`NumberAmount.antt`](hangul/proofs/NumberAmount.antt)).
 - **Syllable indices**: a syllable built by `compose` from in-range initial, medial and final indices `decompose`s back to the same indices, so `compose` is injective.
+
+<details>
+<summary>Amount reading and comparison CLI theorems</summary>
+
+- **Amount reading** (`amount_to_hangul` is deprecated in es-hangul; use `number_to_hangul` instead): for positive integers below 10^20, `amount_to_hangul` equals `number_to_hangul` with a leading '일' added (1000 → 일천). The exception is a bug in es-hangul's amountToHangul, copied here: when a group other than the first is of the form 1000, 1100, 1010, 10 …, it drops that group's 만/억/조 (110000000 → 일억천). The theorem excludes exactly that case, and outside it amount reading is proved injective. Because of the bug it is not injective overall, and a proved example shows this (10000001101010 and 10011010100000 both read 일십조백십천십, [`NumberAmount.antt`](hangul/proofs/NumberAmount.antt)).
 - **Comparison CLI**: a theorem about the executable's syscall log. `main` only ever reads stdin and writes stdout. If it exits 0, it read stdin to the end (a read that returned 0), and all the bytes it wrote to stdout are the spec output for all the bytes it read (each line's spec result, UTF-8 encoded). The mode is whether the first argument is exactly `number`. For UTF-8 lines every output code point is a Unicode scalar value, so the branch that replaces invalid values with U+FFFD is never used and the output is always valid UTF-8 ([`cli/proofs/Scalars.antt`](cli/proofs/Scalars.antt)). If it exits 1, one of three things happened: a stdin read failed and nothing was written; stdin was read to the end but a line is not UTF-8, and nothing was written; or a write to stdout moved no bytes, after only a proper prefix of the spec output had been written. Rattle's Linux I/O model and the std and core contracts are trusted ([`cli/specs/Io.antt`](cli/specs/Io.antt)).
+
+</details>
 
 The official rules of the National Institute of Korean Language are also written down, article by article, as a second spec ([`specs/Standard/`](hangul/specs/Standard/)). Theorems show where es-hangul's behaviour agrees with them; where it does not, [STANDARDS.md](STANDARDS.md) (Korean) lists the article and an example.
 
 - **Romanization**: for any text without standalone jamo (ㄱ–ㅣ), `romanize` writes es-hangul's pronunciation exactly as a spec copied from Chapter 2 of the Revised Romanization of Korean would. A companion theorem shows es-hangul's pronunciation is always in standard form (only the seven final sounds of Article 8, and no final ㄱ·ㄷ·ㅂ·ㄹ left before a vowel).
 - **Final consonants (Standard Pronunciation, Articles 8–16)**: the final consonant of a word is its representative sound (Articles 9–11), except a final 'ㅎ'. Before a particle or ending that starts with a vowel, finals carry over as the rules say (Article 12-4 and Articles 13, 14 and 16), except where es-hangul guesses an inserted 'ㄴ'. That guess reads 금요일 as [금묘일] instead of [그묘일].
-- **Assimilation and tensing (Standard Pronunciation, Articles 17–23)**: palatalization (Article 17), nasalization (Articles 18–19), lateralization (Article 20), 'ㅎ' contraction (Article 12) and tensing after ㄱ, ㄷ, ㅂ (Article 23) agree with the rules. The seven places where they do not are explicit conditions of the theorem. For example, es-hangul reads 감기 as [감끼], 넓네 as [넘네] and 값하다 as [갑하다], where the rules give [감기], [널레] and [가파다].
+- **Assimilation and tensing (Standard Pronunciation, Articles 17–23)**: palatalization (Article 17), nasalization (Articles 18–19), lateralization (Article 20), 'ㅎ' contraction (Article 12) and tensing after ㄱ, ㄷ, ㅂ (Article 23) agree with the rules except for seven differences, which are explicit conditions of the theorem. For example, es-hangul reads 책값 as [책갑], 감기 as [감끼] and 넓네 as [넘네], where the rules give [책깝], [감기] and [널레].
 - **Whole text**: the final-consonant and assimilation theorems are about one pair of neighbouring syllables. A further theorem lifts them to whole text: for text of syllables and spaces where no position falls in the list of differences, `standardize_pronunciation` gives exactly the pronunciation the official-rule spec computes.
-- **Articles that need morphology (Article 11 proviso, Articles 24, 25, 29, 30)**: a separate spec takes a mark at each boundary, such as "verb stem + ending", "compound boundary where 'ㄴ' is inserted" or "sai-siot". es-hangul's tensing equals Articles 24–25 when every boundary is taken as stem + ending (right for 신고 [신꼬], wrong for 감기 [감끼], where that assumption fails). For 'ㄴ' insertion, the preceding vowel and final decide where es-hangul matches Article 29 (막일 [망닐]) and where it does not (꽃잎 [꼬칩]); a third branch (금요일 [금묘일], 집일 [집빌]) is proved to match no morpheme mark at all. For sai-siot it gives the permitted reading [낻까], not the principal one [내까]. The tensing and 'ㄴ'-insertion theorems are lifted to whole text: for text of syllables and spaces, es-hangul's output equals the rule spec with the marks es-hangul implicitly assumes at each boundary (stem + ending before a consonant, compound boundary where it inserts 'ㄴ', grammatical morpheme otherwise). So when a word's real boundaries match that assumption es-hangul follows the rules, and where they don't, the mismatch is one of the differences in [STANDARDS.md](STANDARDS.md). Sai-siot is lifted to whole text as well: whichever 'ㅅ' finals the writer marks as sai-siot, es-hangul's output equals the rule spec with Article 30.1's permitted reading (냇가 [낻까]) and Article 30.2 (콧날 [콘날]) at those boundaries. Article 30.3 (깻잎 [깬닙]) matches only for the five words in es-hangul's exception table.
+- **Articles that need morphology (Article 11 proviso, Articles 24, 25, 29, 30)**: a separate spec takes a morpheme mark at each boundary, such as "verb stem + ending" or "sai-siot", and whole-text theorems pin down which marks es-hangul implicitly assumes. When a word's real boundaries match that assumption es-hangul follows the rules; where they don't, the mismatch is one of the differences in [STANDARDS.md](STANDARDS.md).
+
+<details>
+<summary>Morphology theorems in detail</summary>
+
+a separate spec takes a mark at each boundary, such as "verb stem + ending", "compound boundary where 'ㄴ' is inserted" or "sai-siot". es-hangul's tensing equals Articles 24–25 when every boundary is taken as stem + ending (right for 신고 [신꼬], wrong for 감기 [감끼], where that assumption fails). For 'ㄴ' insertion, the preceding vowel and final decide where es-hangul matches Article 29 (막일 [망닐]) and where it does not (꽃잎 [꼬칩]); a third branch (금요일 [금묘일], 집일 [집빌]) is proved to match no morpheme mark at all. For sai-siot it gives the permitted reading [낻까], not the principal one [내까]. The tensing and 'ㄴ'-insertion theorems are lifted to whole text: for text of syllables and spaces, es-hangul's output equals the rule spec with the marks es-hangul implicitly assumes at each boundary (stem + ending before a consonant, compound boundary where it inserts 'ㄴ', grammatical morpheme otherwise). So when a word's real boundaries match that assumption es-hangul follows the rules, and where they don't, the mismatch is one of the differences in [STANDARDS.md](STANDARDS.md). Sai-siot is lifted to whole text as well: whichever 'ㅅ' finals the writer marks as sai-siot, es-hangul's output equals the rule spec with Article 30.1's permitted reading (냇가 [낻까]) and Article 30.2 (콧날 [콘날]) at those boundaries. Article 30.3 (깻잎 [깬닙]) matches only for the five words in es-hangul's exception table.
+
+</details>
 
 Not proved yet:
 
@@ -121,10 +148,6 @@ cd rattle-hangul
 bazel build //hangul:hangul          # check the proofs
 bazel run //examples/usage           # run the example
 ```
-
-## Next steps
-
-- Report the pronunciation differences from the official rules, and the bugs found, to es-hangul
 
 ## Contact
 
