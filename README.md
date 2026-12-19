@@ -65,7 +65,8 @@ choseong_of c =
 
 - **분해·조합 왕복**: 완성형 음절만으로 된 비어 있지 않은 글 `s`는 `assemble(disassemble(s)) = Some(s)`입니다. 빈 글은 es-hangul처럼 `None`입니다.
 - **두벌식 왕복**: 완성형 음절만으로 된 모든 글 `s`(빈 글 포함)는 `qwerty_to_hangul(hangul_to_qwerty(s)) = Some(s)`입니다. 두벌식으로 친 한글은 원래 글로 돌아옵니다.
-- **숫자 읽기의 단사성**: 띄어쓰기 여부를 정하면, 10^20 미만(`u64` 전체 포함)의 서로 다른 수는 `number_to_hangul`이 서로 다른 글로 읽습니다. 읽은 글을 다시 수로 되돌리는 함수를 만들어 증명했습니다.
+- **숫자 읽기의 단사성**: 띄어쓰기 여부를 정하면, 10^20 미만(`u64` 전체 포함)의 서로 다른 수는 `number_to_hangul`이 서로 다른 글로 읽습니다. 읽은 글을 다시 수로 되돌리는 함수를 만들어 증명했습니다. 아라비아 숫자를 섞어 읽는 `number_to_hangul_mixed`(1,234만 5,678 꼴)도 같은 방법으로 단사임을 증명했습니다([`NumberMixed.antt`](hangul/proofs/NumberMixed.antt)).
+- **음절 번호**: 범위 안의 초성·중성·종성 번호로 `compose`한 음절은 `decompose`하면 같은 번호로 돌아오고, 따라서 `compose`는 단사입니다.
 
 국립국어원 어문 규정도 조항 번호 그대로 두 번째 명세로 옮겼습니다([`specs/Standard/`](hangul/specs/Standard/)). es-hangul 동작과 규정이 어디서 같고 어디서 다른지를 정리로 보였고, 다른 곳은 조항과 예를 [STANDARDS.md](STANDARDS.md)에 적었습니다.
 
@@ -77,7 +78,7 @@ choseong_of c =
 
 아직 증명하지 않은 것도 있습니다.
 
-- `number_to_hangul_mixed`의 단사성과 금액 읽기(`amount_to_hangul`)에 대한 정리.
+- 금액 읽기(`amount_to_hangul`)에 대한 정리.
 - 낱자가 섞인 글의 왕복. `ㅗㅏ`는 `ㅘ`로 합쳐지므로 성립하지 않습니다.
 - 실행 파일 수준의 정리. 지금 정리는 라이브러리에 있습니다.
 - 발음 모듈의 명세는 es-hangul의 규칙 처리 순서를 옮긴 것입니다. 그래서 "명세대로 동작한다"가 곧 "표준 발음법대로 발음한다"를 뜻하지는 않습니다. 규정과 같다고 증명된 범위와 다른 곳은 [STANDARDS.md](STANDARDS.md)에 있습니다.

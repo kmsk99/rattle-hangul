@@ -85,6 +85,13 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     읽은 글을 수로 되돌리는 `parse_number` 를 명세 쪽에 만들고 `parse_number (hangul_number n s) ≡ n` 을 보였다.
     0..9999 묶음과 단위(만·억·조·경)의 1만 × 5 경우는 계산으로, 다섯 묶음을 잇는 것은 귀납과 산술로.
     한계를 10^21 로 넓히거나 되읽기 표를 하나 틀리게 바꾸면 빌드가 거부한다.
+  - 숫자 섞어 읽기 단사 `hangul_mixed-injective` (`proofs/NumberMixed.antt`):
+    `n < 10^20 → m < 10^20 → hangul_mixed n s ≡ hangul_mixed m s → n ≡ m`. 같은 방법으로 아라비아 숫자·쉼표·만억조경을
+    되읽는 `parse_mixed` 를 만들고 `parse_mixed (hangul_mixed n s) ≡ n` 을 보였다. 되읽기의 자릿수 곱을 10 에서 9 로 바꾸거나
+    한계를 10^21 로 넓히면 빌드가 거부한다.
+  - 음절 번호 `compose-index`·`compose-injective` (`proofs/Roundtrip.antt`): `a < 19 → b < 21 → t < 28 →`
+    `cho_index (compose a b t) ≡ a` 등. `decompose` 의 계약(indices)이 이 세 함수이므로 곧 `decompose (compose a b t) ≡ (a, b, t)`,
+    그리고 `compose a b t ≡ compose a2 b2 t2 → (a, b, t) ≡ (a2, b2, t2)`. 범위를 t < 29 로 넓히면 빌드가 거부한다.
 - **국립국어원 규정과의 정리** (`proofs/Standard.antt`, 규정 명세는 `specs/Standard/`, 자세한 것은 `STANDARDS.md`):
   - 로마자 표기법 `roman-standard`: `pronounced p ≡ true → roman_list 0 p ≡ romanize_std p`.
     `romanize_std` 는 국어의 로마자 표기법 제2장(표기 일람·붙임 1·2)을 그대로 옮긴 것이다. `pronounced` 는
@@ -121,7 +128,7 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     `sai-allowed` / `sai-nasal` / `sai-table`: 제30항 1 은 허용 발음(표시 4), 2 는 원칙·허용 모두, 3 은 예외 낱말 다섯에서만 같다.
     명세가 규정의 예 70개를 그대로 내는 것도 계산(`ex-1` … `ex-70`)으로 확인한다. 표시가 없으면 글 전체 명세의 `said_phrase` 와 같다(`said-marked-plain`).
     D11 조건을 빼거나 `n_ok`·`n_quiet` 에 받침 하나를 더하거나 명세의 사이시옷·어미 첫소리·제29항 모음을 바꾸면 빌드가 거부한다.
-- **증명 안 됨**: 아래 "정리 후보"의 나머지(`decompose (compose …)`, `number_to_hangul_mixed` 단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
+- **증명 안 됨**: 금액 읽기(`amount_to_hangul`)와 `hangul_number` 의 관계(`specs/Number.antt` 의 증명 목표 3). 실행 파일 바이트에 대한 정리도 아직 없다 —
   정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
   곧 "표준 발음법대로"를 뜻하지 않는다. 규정과 같다고 증명된 범위와 다른 곳은 `STANDARDS.md`.
@@ -164,7 +171,7 @@ assemble·removeLastCharacter·getJungseong·getJongseong·keyboard 3종·발음
 
 ### 정리 후보 (문장만, es-hangul 실물로 반례 0 확인)
 
-- `decompose (compose a b c) = (a, b, c)`, compose 단사.
+- ~~`decompose (compose a b c) = (a, b, c)`, compose 단사.~~ 증명됨 (위).
 - ~~완성형 음절 문자열 s: `assemble (disassemble s) = s` (1,783만 쌍).~~ 증명됨 (위).
 - ~~완성형 음절 문자열 s: `qwerty_to_hangul (hangul_to_qwerty s) = s` (201만).~~ 증명됨 (위).
 - ~~number_to_hangul 단사 (115만).~~ 증명됨 (위, n < 10^20).

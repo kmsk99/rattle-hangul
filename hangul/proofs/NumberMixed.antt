@@ -1,0 +1,148 @@
+-- 숫자 섞어 읽기의 단사성: 띄어쓰기 여부를 정하면 서로 다른 수는 서로 다른 글로 읽힌다 (1,234만 5,678 꼴).
+-- NumberRead.antt 와 같은 방법이다. 읽은 글을 수로 되돌리는 parse_mixed 를 만들고, 그것이 hangul_mixed 의
+-- 왼쪽 역함수임을 보인다. number_to_hangul_mixed 의 계약이 hangul_mixed 다.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, leb, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≤◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from native.Bool use all_below, of_all_below
+from Rattle.hangul.specs.Number use hangul_mixed, groups_text, pieces, piece, ascii_group, unit_word, join
+from Rattle.hangul.crate.proofs.NumberRead use unit_value, flat, flat-append, digits-split
+
+-- ── 읽은 글을 수로 ────────────────────────────────────────────────────
+
+-- 상태: (확정된 값, 지금 묶음의 값). 숫자 0..9 는 묶음 값 뒤에 붙이고, 만·억·조·경은 묶음을 확정한다.
+-- 쉼표·띄어쓰기 같은 그 밖의 글자는 건너뛴다.
+abbrev pub mread_step : ℕ × ℕ → ℕ → ℕ × ℕ
+mread_step st c =
+  cond (leb 48 c && leb c 57) (st.0, st.1 * 10 + (c - 48))
+    (cond (eqb (unit_value c) 0) st (st.0 + st.1 * unit_value c, 0))
+
+abbrev pub mread : ℕ × ℕ → List ℕ → ℕ × ℕ
+mread st [] = st
+mread st (c ∷ rest) = mread (mread_step st c) rest
+
+abbrev pub mval : ℕ × ℕ → ℕ
+mval st = st.0 + st.1
+
+abbrev pub parse_mixed : List ℕ → ℕ
+parse_mixed text = mval (mread (0, 0) text)
+
+-- ── mread 의 성질 ─────────────────────────────────────────────────────
+
+pub mread-append : (st : ℕ × ℕ) (xs ys : List ℕ) → mread st (xs ++ ys) ≡ mread (mread st xs) ys
+mread-append st [] ys = refl
+mread-append st (c ∷ r) ys = mread-append (mread_step st c) r ys
+
+pub mjoin-read : (sep : List ℕ) → ((st : ℕ × ℕ) → mread st sep ≡ st)
+    → (ps : List (List ℕ)) (st : ℕ × ℕ) → mread st (join sep ps) ≡ mread st (flat ps)
+mjoin-read sep quiet [] st = refl
+mjoin-read sep quiet (x ∷ []) st = ap (mread st) (sym (append-nil x))
+mjoin-read sep quiet (x ∷ (y ∷ r)) st =
+  mread-append st x (sep ++ join sep (y ∷ r))
+  ∙ mread-append (mread st x) sep (join sep (y ∷ r))
+  ∙ ap (λ s. mread s (join sep (y ∷ r))) (quiet (mread st x))
+  ∙ mjoin-read sep quiet (y ∷ r) (mread st x)
+  ∙ sym (mread-append st x (flat (y ∷ r)))
+
+-- 확정된 값은 더해지기만 한다
+pub mread-shift : (xs : List ℕ) (t g : ℕ) → mread (t, g) xs ≡ (t + (mread (0, g) xs).0, (mread (0, g) xs).1)
+mread-shift [] t g = grind
+mread-shift (c ∷ r) t g =
+  grind (mread-shift r t (g * 10 + (c - 48)), mread-shift r (t + g * unit_value c) 0,
+    mread-shift r (0 + g * unit_value c) 0, mread-shift r t g)
+
+-- ── 묶음 하나 (0..9999) 는 계산으로 ───────────────────────────────────
+
+abbrev pub munit_ok : ℕ → ℕ → ℕ → Bool
+munit_ok g i u =
+  eqb (mread (0, 0) (ascii_group g ++ unit_word i)).0 (g * u)
+  && eqb (mread (0, 0) (ascii_group g ++ unit_word i)).1 0
+
+abbrev pub mchunk_ok : ℕ → Bool
+mchunk_ok g =
+  munit_ok g 1 10000 && (munit_ok g 2 100000000 && (munit_ok g 3 1000000000000 && (munit_ok g 4 10000000000000000
+  && eqb (mval (mread (0, 0) (ascii_group g ++ unit_word 0))) g)))
+
+pub mchunk-all : (g : ℕ) → g < 10000 → mchunk_ok g ≡ true
+mchunk-all = of_all_below 10000 mchunk_ok refl
+
+pub mpiece-unit : (i u t g : ℕ) → munit_ok g i u ≡ true
+    → mread (t, 0) (flat (piece true g i)) ≡ (t + g * u, 0)
+mpiece-unit i u t g h =
+  grind (mread-shift (ascii_group g ++ unit_word i) t 0, append-nil (ascii_group g ++ unit_word i))
+
+pub mpiece-last : (t g : ℕ) → eqb (mval (mread (0, 0) (ascii_group g ++ unit_word 0))) g ≡ true
+    → mval (mread (t, 0) (flat (piece true g 0))) ≡ t + g
+mpiece-last t g h =
+  grind (mread-shift (ascii_group g ++ unit_word 0) t 0, append-nil (ascii_group g ++ unit_word 0))
+
+pub mquiet-sep : (s : Bool) (st : ℕ × ℕ) → mread st (cond s [ 32 ] []) ≡ st
+mquiet-sep true st = refl
+mquiet-sep false st = refl
+
+pub mflat-pieces : (n : ℕ)
+    → flat (pieces true n)
+      ≡ flat (piece true (n / 10000000000000000) 4) ++ (flat (piece true (n / 1000000000000 % 10000) 3)
+        ++ (flat (piece true (n / 100000000 % 10000) 2) ++ (flat (piece true (n / 10000 % 10000) 1)
+        ++ flat (piece true (n % 10000) 0))))
+mflat-pieces n =
+  let p4 = piece true (n / 10000000000000000) 4 in
+  let p3 = piece true (n / 1000000000000 % 10000) 3 in
+  let p2 = piece true (n / 100000000 % 10000) 2 in
+  let p1 = piece true (n / 10000 % 10000) 1 in
+  let p0 = piece true (n % 10000) 0 in
+  flat-append p4 (p3 ++ (p2 ++ (p1 ++ p0)))
+  ∙ ap (λ t. flat p4 ++ t) (flat-append p3 (p2 ++ (p1 ++ p0)))
+  ∙ ap (λ t. flat p4 ++ (flat p3 ++ t)) (flat-append p2 (p1 ++ p0))
+  ∙ ap (λ t. flat p4 ++ (flat p3 ++ (flat p2 ++ t))) (flat-append p1 p0)
+
+pub mparse-groups : (n : ℕ) (s : Bool) → n < 100000000000000000000
+    → parse_mixed (join (cond s [ 32 ] []) (pieces true n)) ≡ n
+mparse-groups n s h =
+  let g4 = n / 10000000000000000 in
+  let g3 = n / 1000000000000 % 10000 in
+  let g2 = n / 100000000 % 10000 in
+  let g1 = n / 10000 % 10000 in
+  let g0 = n % 10000 in
+  let f4 = flat (piece true g4 4) in
+  let f3 = flat (piece true g3 3) in
+  let f2 = flat (piece true g2 2) in
+  let f1 = flat (piece true g1 1) in
+  let f0 = flat (piece true g0 0) in
+  let ds = digits-split n h in
+  let c4 = mchunk-all g4 ds.1 in
+  let c3 = mchunk-all g3 grind in
+  let c2 = mchunk-all g2 grind in
+  let c1 = mchunk-all g1 grind in
+  let c0 = mchunk-all g0 grind in
+  let s4 = 0 + g4 * 10000000000000000 in
+  let s3 = s4 + g3 * 1000000000000 in
+  let s2 = s3 + g2 * 100000000 in
+  let s1 = s2 + g1 * 10000 in
+  ap mval (mjoin-read (cond s [ 32 ] []) (mquiet-sep s) (pieces true n) (0, 0))
+  ∙ ap (λ xs. mval (mread (0, 0) xs)) (mflat-pieces n)
+  ∙ ap mval (mread-append (0, 0) f4 (f3 ++ (f2 ++ (f1 ++ f0))))
+  ∙ ap (λ st. mval (mread st (f3 ++ (f2 ++ (f1 ++ f0))))) (mpiece-unit 4 10000000000000000 0 g4 grind_qf)
+  ∙ ap mval (mread-append (s4, 0) f3 (f2 ++ (f1 ++ f0)))
+  ∙ ap (λ st. mval (mread st (f2 ++ (f1 ++ f0)))) (mpiece-unit 3 1000000000000 s4 g3 grind_qf)
+  ∙ ap mval (mread-append (s3, 0) f2 (f1 ++ f0))
+  ∙ ap (λ st. mval (mread st (f1 ++ f0))) (mpiece-unit 2 100000000 s3 g2 grind_qf)
+  ∙ ap mval (mread-append (s2, 0) f1 f0)
+  ∙ ap (λ st. mval (mread st f0)) (mpiece-unit 1 10000 s2 g1 grind_qf)
+  ∙ mpiece-last s1 g0 grind_qf
+  ∙ grind (ds.0)
+
+-- 읽은 글을 되돌리면 원래 수 (n < 10^20, u64 의 최댓값보다 크다)
+pub parse-hangul_mixed : (n : ℕ) (s : Bool) → n < 100000000000000000000
+    → parse_mixed (hangul_mixed n s) ≡ n
+parse-hangul_mixed n s h = grind_qf (mparse-groups n s h)
+
+-- ═══ 띄어쓰기를 정하면 hangul_mixed 는 단사다 ═══
+-- number_to_hangul_mixed(n, spacing) 의 계약은 hangul_mixed n spacing 이다.
+pub hangul_mixed-injective : (n m : ℕ) (s : Bool) → n < 100000000000000000000 → m < 100000000000000000000
+    → hangul_mixed n s ≡ hangul_mixed m s → n ≡ m
+hangul_mixed-injective n m s hn hm e =
+  sym (parse-hangul_mixed n s hn) ∙ ap parse_mixed e ∙ parse-hangul_mixed m s hm

@@ -242,9 +242,9 @@ ordinal n =
 abbrev pub seosusa_word : ℕ → List ℕ
 seosusa_word n = cond (ltb n 100) (ordinal n) (hangul_number n false) ++ [ jjae ]
 
--- ── 증명 목표 (1 만 증명됨. 나머지는 문장만) ──────────────────────────
+-- ── 증명 목표 (1·2 는 증명됨. 나머지는 문장만) ──────────────────────────
 -- 1. (증명됨, proofs/NumberRead.antt 의 hangul_number-injective, n·m < 10^20) hangul_number 단사: n ≢ m → hangul_number n s ≢ hangul_number m s  (s 고정)
--- 2. hangul_mixed 단사: 같은 꼴.
+-- 2. (증명됨, proofs/NumberMixed.antt 의 hangul_mixed-injective, n·m < 10^20) hangul_mixed 단사: 같은 꼴.
 -- 3. amount_words 와 hangul_number 의 관계: 십진 표기 digits(n) 에 대해
 --    amount_words (digits n) ≡ Some (hangul_number n false) 는 거짓이다(예: 1000 → 일천 vs 천).
 --    대신 "1 로 시작하는 묶음 머리"에서만 다르다는 꼴로 정리할 수 있는지 볼 것.
