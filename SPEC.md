@@ -89,7 +89,7 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     `n < 10^20 → m < 10^20 → hangul_mixed n s ≡ hangul_mixed m s → n ≡ m`. 같은 방법으로 아라비아 숫자·쉼표·만억조경을
     되읽는 `parse_mixed` 를 만들고 `parse_mixed (hangul_mixed n s) ≡ n` 을 보였다. 되읽기의 자릿수 곱을 10 에서 9 로 바꾸거나
     한계를 10^21 로 넓히면 빌드가 거부한다.
-  - 금액 읽기 `amount-number`·`amount-injective` (`proofs/NumberAmount.antt`): `amount_to_hangul` 의 계약 `amount_words` 에 대해,
+  - 금액 읽기 `amount-number`·`amount-injective` (`proofs/NumberAmount.antt`, `amount_to_hangul` 은 es-hangul 에서 deprecated — `number_to_hangul` 사용 권장): `amount_to_hangul` 의 계약 `amount_words` 에 대해,
     `0 < n → n < 10^20 → drops n ≡ false → amount_words (dec20 n) ≡ Some (fix (hangul_number n false))`.
     `dec20 n` 은 n 을 앞 0 을 채운 스무 자리 ASCII 숫자로 쓴 글, `fix` 는 읽은 글이 십·백·천으로 시작하면 앞에 '일' 을 붙인다
     (1000 → 일천). `drops n` 은 맨 앞이 아닌 만·억·조 묶음이 0 이 아니고, 끝자리가 0 이며, 나머지 자리가 모두 0 또는 1 인 경우
@@ -171,8 +171,19 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
   - 한 줄은 위 Line 명세의 한 줄이다. 그 코드포인트를 `enc_cp` 로 적는다: 스칼라 값이면 core 명세 `encode`,
     아니면 U+FFFD(EF BF BD). 그 뒤에 LF 를 붙인다.
 
-  U+FFFD 갈래는 명세 안에 있다. 그래서 그 갈래가 실제로 쓰이든 아니든 정리는 정확하다. 쓰이지 않는다는 것(Line 명세의
-  출력이 모두 스칼라 값)은 증명하지 않았다.
+  U+FFFD 갈래는 명세 안에 있다. 그래서 그 갈래가 실제로 쓰이든 아니든 정리는 정확하다. 그리고 쓰이지 않는다는 것도
+  증명했다(`cli/proofs/Scalars.antt`):
+  - `line-scalars : is_utf8 l ≡ true → AreScalars (out_cps m l)`: UTF-8 줄 하나의 출력 코드포인트는 두 모드 모두 스칼라 값이다.
+  - `no-replacement : is_utf8 l ≡ true → enc_cps (out_cps m l) ≡ encode_all (out_cps m l)`,
+    `render-plain : is_utf8 l ≡ true → render_line m l ≡ encode_all (out_cps m l) ++ [ 10 ]`: 출력 한 줄은 코드포인트를
+    그대로 UTF-8 로 적은 것이다. 그래서 0 으로 끝난 실행의 표준 출력은 언제나 올바른 UTF-8 이다.
+  - 방법: 필드를 만드는 명세 함수마다 "스칼라를 넣으면 스칼라만 나온다"를 보였다. 글자 하나를 받는 함수(`parts`·
+    `choseong_of`·`jungseong_of`·`jongseong_of`·`shorten`)는 0..65535 를 모두 계산해 확인하고 65536 이상은 그대로 두거나
+    버린다는 것으로, 조합의 `pair_step` 은 (음절 11,172개 + 자모 51개) × 자모 51개를 모두 계산해, 발음의 `combine` 은
+    표에서 찾은 번호의 범위로, 표는 원소를 모두 계산해 확인했다. 숫자 모드의 수는 `dec_u64` 가 2^64−1 이하만 내므로
+    맨 앞 묶음도 작다.
+  - 빌드가 거부한 변형 셋: 글자 하나 확인에서 "입력이 스칼라" 조건을 뺀 것(서로게이트 입력은 그대로 나온다), 숫자 범위를
+    10^23 대로 넓힌 것, 초성 번호 범위를 19 에서 20 으로 넓힌 것.
 
   빌드가 거부한 변형 넷:
   - 코드의 CR 바이트 13 을 12 로 바꾼 것;
@@ -204,7 +215,9 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
   예전 바이너리와 다른 점은 하나다. UTF-8 이 아닌 줄이 있으면 예전 바이너리는 앞 줄들을 쓰고 panic 했고(종료 코드 132),
   지금은 아무것도 쓰지 않고 1 로 끝난다. 그 밖에는 바이트까지 같다: 실제 대조 입력 30,000줄과 42,001줄,
   가장자리 입력 24개(빈 입력, 줄바꿈 없는 끝, CRLF, 홀로 있는 CR, BOM, NUL, 4바이트 글자, `+5`, `007`, 2^64, 빈 줄 등).
-- **증명 안 됨**: 금액 읽기의 소수부와 80자리까지의 긴 정수부(위 정리는 정수 10^20 미만만). CLI 가 1 로 끝나는 경우의 출력, U+FFFD 갈래가 쓰이지 않는다는 것.
+- **증명 안 됨**: CLI 가 1 로 끝나는 경우의 출력.
+- **일부러 하지 않음**: 금액 읽기의 소수부와 80자리까지의 긴 정수부(위 정리는 정수 10^20 미만만). `amount_to_hangul` 은
+  es-hangul 에서 deprecated(`number_to_hangul` 사용 권장)라 더 넓히지 않는다. 이미 증명한 정리는 그대로 둔다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
   곧 "표준 발음법대로"를 뜻하지 않는다. 규정과 같다고 증명된 범위와 다른 곳은 `STANDARDS.md`.
 
