@@ -91,6 +91,11 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     입력이 표준 발음의 꼴(음절·띄어쓰기만, 받침은 제8항의 7개, 모음 앞에 받침 ㄱ·ㄷ·ㅂ·ㄹ 이 남지 않음)이라는 조건이다.
     따름정리 `romanize-standard`: `standardize text false ≡ Some p → pronounced p ≡ true → romanize text ≡ Some (romanize_std p)`.
     규정 표를 하나 틀리게(ㅠ yu → yo, 받침 ㅇ ng → n) 바꾸거나 `pronounced` 의 연음 조건을 빼면 빌드가 거부한다.
+    가정을 없앤 정리 `romanize-standard-text` (`proofs/StandardRoman.antt`):
+    `no_jamo text ≡ true → standardize text false ≡ Some p → romanize text ≡ Some (romanize_std p)`.
+    `no_jamo` 는 한글 호환 자모 낱자(U+3131~U+3163)가 없다는 것뿐이다. 중심은 `said-standardize`: es-hangul 의 발음은
+    (`pronounced` 를 띄어쓰기 밖 글자까지 넓힌) `said_ok` 를 늘 만족한다. `step` 한 자리 1,970만 경우를 63조각으로 계산하고
+    어절·띄어쓰기·예외 단어로 귀납했다. 계산 조건을 "받침 뒤 'ㅇ' 금지" 로 바꾸거나 낱자 범위에서 ㄱ 을 빼면 빌드가 거부한다.
   - 받침의 발음 (표준 발음법 제8~16항, `specs/Standard/Coda.antt`). es-hangul 의 이웃 음절 규칙 `step` 한 자리에 대해
     가능한 입력 전부(경음화 2 × 자모 이름 3 × 앞 모음 21 × 받침 28 × 뒤 모음 21 × 뒤 받침 28)를 계산으로 확인했다.
     `final-standard`: 어절 끝 받침 = 제9~11항 대표음 (받침 'ㅎ' 만 제외, `final-h` 가 차이를 적음).
@@ -137,7 +142,12 @@ assemble·removeLastCharacter·getJungseong·getJongseong·keyboard 3종·발음
 
 - getChoseong 의 NFD 정규화: U+2000·U+2001 → U+2002·U+2003.
 - amountToHangul(1000) = "일천" 이지만 numberToHangul(1000) = "천".
-- 발음 규칙 16항이 UTF-16 위치로 음절 쌍을 찾아 앞에 비한글이 있으면 어긋남, ㅟ 가 ㄴ/ㄹ 첨가 모음 목록에서 맞지 않음, romanize 의 `"undefined"` 출력.
+- 발음 규칙 16항(자모 이름)이 음절 번호를 글자 위치(UTF-16)로 써서 음절 쌍을 찾는다. 앞에 한글이 아닌 글자가 있으면 비교 위치가
+  어긋난다: `"디귿"각이` 는 es-hangul 이 `Invalid hangul Characters: undefined…` 를 던지고(이 구현은 `None`), `(디귿이)` 는
+  `(디그지)` 가 된다(본래 [디그시]). 이 구현도 같은 위치 계산을 그대로 옮겼다(`combined_kind`, 미러로 두 예 확인).
+- ㅟ 가 ㄴ/ㄹ 첨가 모음 목록에서 맞지 않음.
+- (정정) 예전에 적었던 "romanize 가 `"undefined"` 글자를 낸다" 는 확인되지 않았다. 두 음절 입력 약 600만 개와 무작위 30만 줄에서
+  한 번도 나오지 않았다. 실제로 가까운 문제는 위 16항 위치 어긋남이다.
 
 ### 정리 후보 (문장만, es-hangul 실물로 반례 0 확인)
 

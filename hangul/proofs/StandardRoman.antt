@@ -1,0 +1,681 @@
+-- 국어의 로마자 표기법 정리에서 "입력이 표준 발음의 꼴" 이라는 가정을 뺀다.
+-- es-hangul 의 표준 발음 변환(standardize … false)이 내는 글은 늘 표준 발음의 꼴이라는 것을 보이고,
+-- 그래서 romanize 는 한글 호환 자모 낱자(ㄱ~ㅣ)가 없는 모든 글에서 로마자 표기법 제2장대로 적는다.
+--
+-- 범위: 글에 한글 호환 자모 낱자(U+3131~U+3163)가 없을 것. 이것만 요구한다. 띄어쓰기·문장 부호·로마자·숫자는
+-- 섞여도 된다. 낱자가 있으면 es-hangul 은 그 낱자를 로마자로 바꾸고(ㅇ → ng 가 아니라 빈 글자 등), 규정 명세는
+-- 음절이 아닌 글자를 그대로 둔다. 로마자 표기법은 낱자를 적는 법을 정하지 않으므로 이것은 차이가 아니라 범위 밖이다.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, inl, inr, [], cond, eqb, false, leb, length, not, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌||◌, ◌∷◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from native.List use get_or
+from native.Bool use all_below, of_all_below
+from std.Logic use ◌⊎◌
+from Rattle.hangul.specs.Syllable use cho_table
+from Rattle.hangul.specs.Pronunciation use
+    is_syllable, cho_of, jung_of, jong_of, char_roman, consonant_roman, roman_list, romanize, standardize,
+    opt_roman, step, process, syllables, reassemble, combine, compose3, index_of, next_index, combined_kind,
+    kind_scan, kind_at, utf16_unit_at, phrase_out, join_phrases, split_spaces, push_front, opt_cons, opt_cons2, opt_append,
+    exception, exception_scan, word, or_else, list_eqb, EXCEPTION_TO, EXCEPTION_FROM, JONG_SLOT, JUNG_SLOT
+from Rattle.hangul.specs.Standard.Romanization use
+    syllable, onset, nucleus, coda, seven, stop_or_liquid, starts_with_vowel, transcribe
+from Rattle.hangul.specs.Standard.Romanization use romanize as romanize_std
+from Rattle.hangul.crate.proofs.Standard use syllable-agree, prev_coda, cases_lt, none_below, add_one
+
+-- ── 표준 발음의 꼴 (Romanization.pronounced 를 띄어쓰기 밖의 글자까지 넓힌 것) ─────────
+
+-- 한글 호환 자모 낱자 ㄱ(12593) ~ ㅣ(12643)
+abbrev pub jamo_letter : ℕ → Bool
+jamo_letter c = leb 12593 c && leb c 12643
+
+abbrev pub no_jamo : List ℕ → Bool
+no_jamo [] = true
+no_jamo (c ∷ rest) = not (jamo_letter c) && no_jamo rest
+
+-- 음절은 제8항(받침 7개)과 제13·14항(모음 앞 받침 ㄱ ㄷ ㅂ ㄹ 이 남지 않음)을 지키고, 음절이 아닌 글자는 낱자가 아니다.
+-- 띄어쓰기만 허용하면 Romanization.pronounced 와 같다.
+abbrev pub said_ok : List ℕ → Bool
+said_ok [] = true
+said_ok (c ∷ rest) =
+  cond (syllable c)
+    (seven (coda c) && (not (stop_or_liquid (coda c) && starts_with_vowel rest) && said_ok rest))
+    (not (jamo_letter c) && said_ok rest)
+
+-- ── 찾기 ──────────────────────────────────────────────────────────────
+
+pub index-get-step : (x y : ℕ) (r : List ℕ) (k : ℕ) (o : Option ℕ)
+    → ((j : ℕ) → o ≡ Some j → (get_or r j 0 ≡ x) × (j < length r))
+    → cond (eqb y x) (Some 0) (next_index o) ≡ Some k → (get_or (y ∷ r) k 0 ≡ x) × (k < length (y ∷ r))
+index-get-step x y r k None ih h = (grind_qf, grind_qf)
+index-get-step x y r k (Some j) ih h =
+  let g = ih j refl in (grind_qf, grind_qf)
+
+-- index_of 가 찾은 자리에는 그 값이 있다
+pub index-get : (x : ℕ) (l : List ℕ) (k : ℕ) → index_of x l ≡ Some k → (get_or l k 0 ≡ x) × (k < length l)
+index-get x [] k h = grind_qf
+index-get x (y ∷ r) k h = index-get-step x y r k (index_of x r) (λ j e. index-get x r j e) h
+
+abbrev pub cho_range : ℕ → Bool
+cho_range k = leb 12593 (get_or cho_table k 0) && leb (get_or cho_table k 0) 12622
+
+pub cho-none-go : (c : ℕ) (o : Option ℕ) → index_of c cho_table ≡ o → jamo_letter c ≡ false → o ≡ None
+cho-none-go c None e h = refl
+cho-none-go c (Some k) e h =
+  let g = index-get c cho_table k e in
+  let lt : k < 19 = grind_qf in
+  let r : cho_range k ≡ true = of_all_below 19 (λ i. cho_range i) refl k lt in
+  grind_qf
+
+-- 낱자가 아닌 글자는 초성 표에 없다
+pub cho-none : (c : ℕ) → jamo_letter c ≡ false → index_of c cho_table ≡ None
+cho-none c h = cho-none-go c (index_of c cho_table) refl h
+
+-- 음절도 낱자도 아닌 글자는 es-hangul 도 그대로 적는다
+pub char-plain : (prev c : ℕ) → is_syllable c ≡ false → jamo_letter c ≡ false → char_roman prev c ≡ [ c ]
+char-plain prev c hs hj =
+  let e = cho-none c hj in
+  let v : (leb 12623 c && leb c 12643) ≡ false = grind_qf in
+  grind_qf (ap (λ o. consonant_roman o c) e)
+
+-- ── 표준 발음의 꼴이면 es-hangul 의 로마자 = 규정 ───────────────────────
+
+pub transcribe-said : (prev c : ℕ) (rest : List ℕ) (b : Bool) → syllable c ≡ b → said_ok (c ∷ rest) ≡ true
+    → ((q : ℕ) → said_ok rest ≡ true → roman_list q rest ≡ transcribe (prev_coda q) rest)
+    → roman_list prev (c ∷ rest) ≡ transcribe (prev_coda prev) (c ∷ rest)
+transcribe-said prev c rest true hb h ih =
+  let hs : seven (coda c) ≡ true = grind_qf in
+  let hn : not (stop_or_liquid (coda c) && starts_with_vowel rest) ≡ true = grind_qf in
+  let hr : said_ok rest ≡ true = grind_qf in
+  let one = syllable-agree prev c rest hb hs hn in
+  let next = ih c hr in
+  let pc : prev_coda c ≡ coda c = grind_qf in
+  grind_qf (one, next, pc)
+transcribe-said prev c rest false hb h ih =
+  let hj : jamo_letter c ≡ false = grind_qf in
+  let hr : said_ok rest ≡ true = grind_qf in
+  let one = char-plain prev c hb hj in
+  let next = ih c hr in
+  let pc : prev_coda c ≡ 0 = grind_qf in
+  grind_qf (one, next, pc)
+
+pub transcribe-said-all : (prev : ℕ) (p : List ℕ) → said_ok p ≡ true → roman_list prev p ≡ transcribe (prev_coda prev) p
+transcribe-said-all prev [] h = refl
+transcribe-said-all prev (c ∷ rest) h =
+  transcribe-said prev c rest (syllable c) refl h (λ q hr. transcribe-said-all q rest hr)
+
+pub roman-said : (p : List ℕ) → said_ok p ≡ true → roman_list 0 p ≡ romanize_std p
+roman-said p h = transcribe-said-all 0 p h
+
+-- ── 한 자리(앞 음절 받침 + 뒤 음절 첫소리)의 계산 ────────────────────
+
+-- 받침 r0 이 조합된다면, 그것은 제8항의 7개이고, ㄱ ㄷ ㅂ ㄹ 이면 뒤 첫소리 r1 은 'ㅇ' 이 아니다
+abbrev pub opt_fine : Option ℕ → ℕ → Bool
+opt_fine None _ = true
+opt_fine (Some k) r1 = seven k && not (stop_or_liquid k && eqb r1 12615)
+
+abbrev pub coda_fine : ℕ → ℕ → Bool
+coda_fine r0 r1 = opt_fine (index_of r0 JONG_SLOT) r1
+
+abbrev pub pair_fine : ℕ × ℕ → Bool
+pair_fine r = coda_fine r.0 r.1
+
+abbrev pub link_fine : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+link_fine kind cv t l v t2 =
+  pair_fine (step false kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true (get_or cho_table l 0)
+    (get_or JUNG_SLOT v 0) (get_or JONG_SLOT t2 0))
+
+-- 어말: 뒤 음절이 없다
+abbrev pub last_fine : ℕ → ℕ → Bool
+last_fine cv t = pair_fine (0, 0) && coda_fine (step false 0 (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) false 0 0 0).0 0
+
+pub last-all : (cv t : ℕ) → cv < 21 → t < 28 → last_fine cv t ≡ true
+last-all cv t hc ht =
+  of_all_below 28 (λ u. last_fine cv u) (of_all_below 21 (λ w. all_below 28 (λ u. last_fine w u)) refl cv hc) t ht
+
+-- 한 번의 계산이 단계 한도를 넘지 않도록 (자모 이름 종류, 앞 모음)마다 나눈다 (63개, 하나에 31만 경우).
+abbrev pub fine_slice : ℕ → ℕ → Bool
+fine_slice kind cv =
+  all_below 28 (λ t. all_below 19 (λ l. all_below 21 (λ v. all_below 28 (λ t2. link_fine kind cv t l v t2))))
+
+pub fine-0-0 : fine_slice 0 0 ≡ true
+fine-0-0 = refl
+
+pub fine-0-1 : fine_slice 0 1 ≡ true
+fine-0-1 = refl
+
+pub fine-0-2 : fine_slice 0 2 ≡ true
+fine-0-2 = refl
+
+pub fine-0-3 : fine_slice 0 3 ≡ true
+fine-0-3 = refl
+
+pub fine-0-4 : fine_slice 0 4 ≡ true
+fine-0-4 = refl
+
+pub fine-0-5 : fine_slice 0 5 ≡ true
+fine-0-5 = refl
+
+pub fine-0-6 : fine_slice 0 6 ≡ true
+fine-0-6 = refl
+
+pub fine-0-7 : fine_slice 0 7 ≡ true
+fine-0-7 = refl
+
+pub fine-0-8 : fine_slice 0 8 ≡ true
+fine-0-8 = refl
+
+pub fine-0-9 : fine_slice 0 9 ≡ true
+fine-0-9 = refl
+
+pub fine-0-10 : fine_slice 0 10 ≡ true
+fine-0-10 = refl
+
+pub fine-0-11 : fine_slice 0 11 ≡ true
+fine-0-11 = refl
+
+pub fine-0-12 : fine_slice 0 12 ≡ true
+fine-0-12 = refl
+
+pub fine-0-13 : fine_slice 0 13 ≡ true
+fine-0-13 = refl
+
+pub fine-0-14 : fine_slice 0 14 ≡ true
+fine-0-14 = refl
+
+pub fine-0-15 : fine_slice 0 15 ≡ true
+fine-0-15 = refl
+
+pub fine-0-16 : fine_slice 0 16 ≡ true
+fine-0-16 = refl
+
+pub fine-0-17 : fine_slice 0 17 ≡ true
+fine-0-17 = refl
+
+pub fine-0-18 : fine_slice 0 18 ≡ true
+fine-0-18 = refl
+
+pub fine-0-19 : fine_slice 0 19 ≡ true
+fine-0-19 = refl
+
+pub fine-0-20 : fine_slice 0 20 ≡ true
+fine-0-20 = refl
+
+pub fine-vowels-0 : (cv : ℕ) → cv < 21 → fine_slice 0 cv ≡ true
+fine-vowels-0 = add_one (fine_slice 0) 20 (add_one (fine_slice 0) 19 (add_one (fine_slice 0) 18 (add_one (fine_slice 0) 17 (add_one (fine_slice 0) 16 (add_one (fine_slice 0) 15 (add_one (fine_slice 0) 14 (add_one (fine_slice 0) 13 (add_one (fine_slice 0) 12 (add_one (fine_slice 0) 11 (add_one (fine_slice 0) 10 (add_one (fine_slice 0) 9 (add_one (fine_slice 0) 8 (add_one (fine_slice 0) 7 (add_one (fine_slice 0) 6 (add_one (fine_slice 0) 5 (add_one (fine_slice 0) 4 (add_one (fine_slice 0) 3 (add_one (fine_slice 0) 2 (add_one (fine_slice 0) 1 (add_one (fine_slice 0) 0 (none_below (fine_slice 0)) fine-0-0) fine-0-1) fine-0-2) fine-0-3) fine-0-4) fine-0-5) fine-0-6) fine-0-7) fine-0-8) fine-0-9) fine-0-10) fine-0-11) fine-0-12) fine-0-13) fine-0-14) fine-0-15) fine-0-16) fine-0-17) fine-0-18) fine-0-19) fine-0-20
+
+pub fine-1-0 : fine_slice 1 0 ≡ true
+fine-1-0 = refl
+
+pub fine-1-1 : fine_slice 1 1 ≡ true
+fine-1-1 = refl
+
+pub fine-1-2 : fine_slice 1 2 ≡ true
+fine-1-2 = refl
+
+pub fine-1-3 : fine_slice 1 3 ≡ true
+fine-1-3 = refl
+
+pub fine-1-4 : fine_slice 1 4 ≡ true
+fine-1-4 = refl
+
+pub fine-1-5 : fine_slice 1 5 ≡ true
+fine-1-5 = refl
+
+pub fine-1-6 : fine_slice 1 6 ≡ true
+fine-1-6 = refl
+
+pub fine-1-7 : fine_slice 1 7 ≡ true
+fine-1-7 = refl
+
+pub fine-1-8 : fine_slice 1 8 ≡ true
+fine-1-8 = refl
+
+pub fine-1-9 : fine_slice 1 9 ≡ true
+fine-1-9 = refl
+
+pub fine-1-10 : fine_slice 1 10 ≡ true
+fine-1-10 = refl
+
+pub fine-1-11 : fine_slice 1 11 ≡ true
+fine-1-11 = refl
+
+pub fine-1-12 : fine_slice 1 12 ≡ true
+fine-1-12 = refl
+
+pub fine-1-13 : fine_slice 1 13 ≡ true
+fine-1-13 = refl
+
+pub fine-1-14 : fine_slice 1 14 ≡ true
+fine-1-14 = refl
+
+pub fine-1-15 : fine_slice 1 15 ≡ true
+fine-1-15 = refl
+
+pub fine-1-16 : fine_slice 1 16 ≡ true
+fine-1-16 = refl
+
+pub fine-1-17 : fine_slice 1 17 ≡ true
+fine-1-17 = refl
+
+pub fine-1-18 : fine_slice 1 18 ≡ true
+fine-1-18 = refl
+
+pub fine-1-19 : fine_slice 1 19 ≡ true
+fine-1-19 = refl
+
+pub fine-1-20 : fine_slice 1 20 ≡ true
+fine-1-20 = refl
+
+pub fine-vowels-1 : (cv : ℕ) → cv < 21 → fine_slice 1 cv ≡ true
+fine-vowels-1 = add_one (fine_slice 1) 20 (add_one (fine_slice 1) 19 (add_one (fine_slice 1) 18 (add_one (fine_slice 1) 17 (add_one (fine_slice 1) 16 (add_one (fine_slice 1) 15 (add_one (fine_slice 1) 14 (add_one (fine_slice 1) 13 (add_one (fine_slice 1) 12 (add_one (fine_slice 1) 11 (add_one (fine_slice 1) 10 (add_one (fine_slice 1) 9 (add_one (fine_slice 1) 8 (add_one (fine_slice 1) 7 (add_one (fine_slice 1) 6 (add_one (fine_slice 1) 5 (add_one (fine_slice 1) 4 (add_one (fine_slice 1) 3 (add_one (fine_slice 1) 2 (add_one (fine_slice 1) 1 (add_one (fine_slice 1) 0 (none_below (fine_slice 1)) fine-1-0) fine-1-1) fine-1-2) fine-1-3) fine-1-4) fine-1-5) fine-1-6) fine-1-7) fine-1-8) fine-1-9) fine-1-10) fine-1-11) fine-1-12) fine-1-13) fine-1-14) fine-1-15) fine-1-16) fine-1-17) fine-1-18) fine-1-19) fine-1-20
+
+pub fine-2-0 : fine_slice 2 0 ≡ true
+fine-2-0 = refl
+
+pub fine-2-1 : fine_slice 2 1 ≡ true
+fine-2-1 = refl
+
+pub fine-2-2 : fine_slice 2 2 ≡ true
+fine-2-2 = refl
+
+pub fine-2-3 : fine_slice 2 3 ≡ true
+fine-2-3 = refl
+
+pub fine-2-4 : fine_slice 2 4 ≡ true
+fine-2-4 = refl
+
+pub fine-2-5 : fine_slice 2 5 ≡ true
+fine-2-5 = refl
+
+pub fine-2-6 : fine_slice 2 6 ≡ true
+fine-2-6 = refl
+
+pub fine-2-7 : fine_slice 2 7 ≡ true
+fine-2-7 = refl
+
+pub fine-2-8 : fine_slice 2 8 ≡ true
+fine-2-8 = refl
+
+pub fine-2-9 : fine_slice 2 9 ≡ true
+fine-2-9 = refl
+
+pub fine-2-10 : fine_slice 2 10 ≡ true
+fine-2-10 = refl
+
+pub fine-2-11 : fine_slice 2 11 ≡ true
+fine-2-11 = refl
+
+pub fine-2-12 : fine_slice 2 12 ≡ true
+fine-2-12 = refl
+
+pub fine-2-13 : fine_slice 2 13 ≡ true
+fine-2-13 = refl
+
+pub fine-2-14 : fine_slice 2 14 ≡ true
+fine-2-14 = refl
+
+pub fine-2-15 : fine_slice 2 15 ≡ true
+fine-2-15 = refl
+
+pub fine-2-16 : fine_slice 2 16 ≡ true
+fine-2-16 = refl
+
+pub fine-2-17 : fine_slice 2 17 ≡ true
+fine-2-17 = refl
+
+pub fine-2-18 : fine_slice 2 18 ≡ true
+fine-2-18 = refl
+
+pub fine-2-19 : fine_slice 2 19 ≡ true
+fine-2-19 = refl
+
+pub fine-2-20 : fine_slice 2 20 ≡ true
+fine-2-20 = refl
+
+pub fine-vowels-2 : (cv : ℕ) → cv < 21 → fine_slice 2 cv ≡ true
+fine-vowels-2 = add_one (fine_slice 2) 20 (add_one (fine_slice 2) 19 (add_one (fine_slice 2) 18 (add_one (fine_slice 2) 17 (add_one (fine_slice 2) 16 (add_one (fine_slice 2) 15 (add_one (fine_slice 2) 14 (add_one (fine_slice 2) 13 (add_one (fine_slice 2) 12 (add_one (fine_slice 2) 11 (add_one (fine_slice 2) 10 (add_one (fine_slice 2) 9 (add_one (fine_slice 2) 8 (add_one (fine_slice 2) 7 (add_one (fine_slice 2) 6 (add_one (fine_slice 2) 5 (add_one (fine_slice 2) 4 (add_one (fine_slice 2) 3 (add_one (fine_slice 2) 2 (add_one (fine_slice 2) 1 (add_one (fine_slice 2) 0 (none_below (fine_slice 2)) fine-2-0) fine-2-1) fine-2-2) fine-2-3) fine-2-4) fine-2-5) fine-2-6) fine-2-7) fine-2-8) fine-2-9) fine-2-10) fine-2-11) fine-2-12) fine-2-13) fine-2-14) fine-2-15) fine-2-16) fine-2-17) fine-2-18) fine-2-19) fine-2-20
+
+
+pub fine-kinds : (kind cv : ℕ) → kind < 3 → cv < 21 → fine_slice kind cv ≡ true
+fine-kinds kind cv hk hc = elim (cases_lt kind 1) [
+    inl k0 ↦ let e : 0 ≡ kind = grind_qf in subst (λ x. fine_slice x cv ≡ true) e (fine-vowels-0 cv hc)
+  | inr k1 ↦ elim (cases_lt kind 2) [
+        inl k1' ↦ let e : 1 ≡ kind = grind_qf in subst (λ x. fine_slice x cv ≡ true) e (fine-vowels-1 cv hc)
+      | inr k2 ↦ let e : 2 ≡ kind = grind_qf in subst (λ x. fine_slice x cv ≡ true) e (fine-vowels-2 cv hc)
+      ]
+  ]
+
+pub link-all : (kind cv t l v t2 : ℕ) → kind < 3 → cv < 21 → t < 28 → l < 19 → v < 21 → t2 < 28
+    → link_fine kind cv t l v t2 ≡ true
+link-all kind cv t l v t2 hk hc ht hl hv ht2 =
+  let s = fine-kinds kind cv hk hc in
+  let a = of_all_below 28 (λ u. all_below 19 (λ l. all_below 21 (λ v. all_below 28 (λ t2. link_fine kind cv u l v t2)))) s t ht in
+  let b = of_all_below 19 (λ m. all_below 21 (λ v. all_below 28 (λ t2. link_fine kind cv t m v t2))) a l hl in
+  let c = of_all_below 21 (λ w. all_below 28 (λ t2. link_fine kind cv t l w t2)) b v hv in
+  of_all_below 28 (λ u. link_fine kind cv t l v u) c t2 ht2
+
+-- ── 자모 이름 종류는 0, 1, 2 ───────────────────────────────────────────
+
+pub kind_scan-lt : (a b : ℕ) (ks : List ℕ) → kind_scan a b ks < 3
+kind_scan-lt a b [] = grind
+kind_scan-lt a b (k ∷ ks) =
+  let ih = kind_scan-lt a b ks in
+  let one : kind_at a b k < 3 = grind in
+  grind_qf (ih, one)
+
+pub kind-lt : (ph : List ℕ) (i : ℕ) → combined_kind ph i < 3
+kind-lt ph i = grind_qf (kind_scan-lt (utf16_unit_at ph (i - 1)) (utf16_unit_at ph i) [ 0, 1, 2, 3, 4, 5, 6 ])
+
+
+-- ── 어절 안의 음절 칸 ─────────────────────────────────────────────────
+
+abbrev pub head_onset : List (ℕ × ℕ × ℕ) → ℕ
+head_onset [] = 0
+head_onset (s ∷ _) = s.0
+
+-- 처리한 칸들: 칸마다 받침이 조합된다면 표준 발음의 받침이고, 다음 칸 첫소리와 어긋나지 않는다
+abbrev pub tri_ok : List (ℕ × ℕ × ℕ) → Bool
+tri_ok [] = true
+tri_ok (s ∷ rest) = coda_fine s.2 (head_onset rest) && tri_ok rest
+
+pub head-process : (h : Bool) (ph : List ℕ) (i a b c : ℕ) (ss : List (ℕ × ℕ × ℕ))
+    → head_onset (process h ph i ((a, b, c) ∷ ss)) ≡ a
+head-process h ph i a b c [] = refl
+head-process h ph i a b c (n ∷ rest) = refl
+
+pub syl-index : (d : ℕ) → is_syllable d ≡ true → (cho_of d < 19) × (jung_of d < 21) × (jong_of d < 28)
+syl-index d h = (grind, grind, grind)
+
+-- 앞 칸이 음절 d 에서 왔고(첫소리 a 는 앞 단계가 바꿨을 수 있다), 뒤 칸들은 원래 음절이다
+pub tri-from-syl : (ph r : List ℕ) (i a d y : ℕ) → is_syllable d ≡ true → is_syllable y ≡ true
+    → ((b : ℕ) (j : ℕ) → tri_ok (process false ph j ((b, get_or JUNG_SLOT (jung_of y) 0, get_or JONG_SLOT (jong_of y) 0) ∷ syllables r)) ≡ true)
+    → tri_ok (process false ph i ((a, get_or JUNG_SLOT (jung_of d) 0, get_or JONG_SLOT (jong_of d) 0)
+        ∷ ((get_or cho_table (cho_of y) 0, get_or JUNG_SLOT (jung_of y) 0, get_or JONG_SLOT (jong_of y) 0) ∷ syllables r))) ≡ true
+tri-from-syl ph r i a d y hd hy ih =
+  let sd = syl-index d hd in
+  let sy = syl-index y hy in
+  let kind = combined_kind ph i in
+  let rr = step false kind (get_or JUNG_SLOT (jung_of d) 0) (get_or JONG_SLOT (jong_of d) 0) true
+      (get_or cho_table (cho_of y) 0) (get_or JUNG_SLOT (jung_of y) 0) (get_or JONG_SLOT (jong_of y) 0) in
+  let f = link-all kind (jung_of d) (jong_of d) (cho_of y) (jung_of y) (jong_of y) (kind-lt ph i) sd.1 sd.2 sy.0 sy.1 sy.2 in
+  let hh = head-process false ph (suc i) rr.1 (get_or JUNG_SLOT (jung_of y) 0) (get_or JONG_SLOT (jong_of y) 0) (syllables r) in
+  let rest = ih rr.1 (suc i) in
+  grind_qf (f, hh, rest)
+
+pub tri-from-case : (ph : List ℕ) (y : ℕ) (r : List ℕ) (i a d : ℕ) (b : Bool) → is_syllable y ≡ b → is_syllable d ≡ true
+    → ((a2 d2 j : ℕ) → is_syllable d2 ≡ true
+        → tri_ok (process false ph j ((a2, get_or JUNG_SLOT (jung_of d2) 0, get_or JONG_SLOT (jong_of d2) 0) ∷ syllables r)) ≡ true)
+    → tri_ok (process false ph i ((a, get_or JUNG_SLOT (jung_of d) 0, get_or JONG_SLOT (jong_of d) 0) ∷ syllables (y ∷ r))) ≡ true
+tri-from-case ph y r i a d false hy hd rec =
+  let e : syllables (y ∷ r) ≡ syllables r = grind_qf in
+  subst (λ xs. tri_ok (process false ph i ((a, get_or JUNG_SLOT (jung_of d) 0, get_or JONG_SLOT (jong_of d) 0) ∷ xs)) ≡ true)
+    (sym e) (rec a d i hd)
+tri-from-case ph y r i a d true hy hd rec =
+  let e : syllables (y ∷ r)
+      ≡ (get_or cho_table (cho_of y) 0, get_or JUNG_SLOT (jung_of y) 0, get_or JONG_SLOT (jong_of y) 0) ∷ syllables r = grind_qf in
+  subst (λ xs. tri_ok (process false ph i ((a, get_or JUNG_SLOT (jung_of d) 0, get_or JONG_SLOT (jong_of d) 0) ∷ xs)) ≡ true)
+    (sym e) (tri-from-syl ph r i a d y hd hy (λ b j. rec b y j hy))
+
+pub tri-from : (ph r : List ℕ) (i a d : ℕ) → is_syllable d ≡ true
+    → tri_ok (process false ph i ((a, get_or JUNG_SLOT (jung_of d) 0, get_or JONG_SLOT (jong_of d) 0) ∷ syllables r)) ≡ true
+tri-from ph [] i a d hd =
+  let sd = syl-index d hd in
+  let f = last-all (jung_of d) (jong_of d) sd.1 sd.2 in
+  grind_qf f
+tri-from ph (y ∷ r) i a d hd = tri-from-case ph y r i a d (is_syllable y) refl hd (λ a2 d2 j h2. tri-from ph r j a2 d2 h2)
+
+-- 어절 전체를 처리한 칸들
+pub tri-all-case : (ph : List ℕ) (y : ℕ) (r : List ℕ) (i : ℕ) (b : Bool) → is_syllable y ≡ b
+    → tri_ok (process false ph i (syllables r)) ≡ true
+    → tri_ok (process false ph i (syllables (y ∷ r))) ≡ true
+tri-all-case ph y r i false hy rec =
+  let e : syllables (y ∷ r) ≡ syllables r = grind_qf in
+  subst (λ xs. tri_ok (process false ph i xs) ≡ true) (sym e) rec
+tri-all-case ph y r i true hy rec =
+  let e : syllables (y ∷ r)
+      ≡ (get_or cho_table (cho_of y) 0, get_or JUNG_SLOT (jung_of y) 0, get_or JONG_SLOT (jong_of y) 0) ∷ syllables r = grind_qf in
+  subst (λ xs. tri_ok (process false ph i xs) ≡ true) (sym e) (tri-from ph r i (get_or cho_table (cho_of y) 0) y hy)
+
+pub tri-all : (ph xs : List ℕ) (i : ℕ) → tri_ok (process false ph i (syllables xs)) ≡ true
+tri-all ph [] i = refl
+tri-all ph (y ∷ r) i = tri-all-case ph y r i (is_syllable y) refl (tri-all ph r i)
+
+-- ── 칸을 글자로 다시 끼울 때 ──────────────────────────────────────────
+
+pub compose3-facts : (o1 o2 o3 : Option ℕ) (d : ℕ)
+    → ((k : ℕ) → o1 ≡ Some k → k < 19) → ((k : ℕ) → o2 ≡ Some k → k < 21) → ((k : ℕ) → o3 ≡ Some k → k < 28)
+    → compose3 o1 o2 o3 ≡ Some d
+    → (syllable d ≡ true) × (o1 ≡ Some (onset d)) × (o3 ≡ Some (coda d))
+compose3-facts None o2 o3 d b1 b2 b3 h = grind_qf
+compose3-facts (Some l) None o3 d b1 b2 b3 h = grind_qf
+compose3-facts (Some l) (Some v) None d b1 b2 b3 h = grind_qf
+compose3-facts (Some l) (Some v) (Some t) d b1 b2 b3 h =
+  let hl = b1 l refl in
+  let hv = b2 v refl in
+  let ht = b3 t refl in
+  let e : 44032 + (l * 21 + v) * 28 + t ≡ d = grind_qf in
+  (grind, grind, grind)
+
+pub index-lt : (x : ℕ) (l : List ℕ) (n : ℕ) → length l ≡ n → (k : ℕ) → index_of x l ≡ Some k → k < n
+index-lt x l n hn k h = let g = index-get x l k h in grind_qf
+
+-- 조합된 음절의 첫소리·받침 번호는 칸의 첫소리·받침이 표에서 놓인 자리다
+pub combine-facts : (a b x d : ℕ) → combine a b x ≡ Some d
+    → (syllable d ≡ true) × (index_of a cho_table ≡ Some (onset d)) × (index_of x JONG_SLOT ≡ Some (coda d))
+combine-facts a b x d h =
+  compose3-facts (index_of a cho_table) (index_of b JUNG_SLOT) (index_of x JONG_SLOT) d
+    (index-lt a cho_table 19 refl) (index-lt b JUNG_SLOT 21 refl) (index-lt x JONG_SLOT 28 refl) h
+
+pub reassemble-plain : (c : ℕ) (rest : List ℕ) (ss : List (ℕ × ℕ × ℕ)) → is_syllable c ≡ false
+    → reassemble (c ∷ rest) ss ≡ opt_cons c (reassemble rest ss)
+reassemble-plain c rest [] h = grind_qf
+reassemble-plain c rest (s ∷ ss) h = grind_qf
+
+-- 다시 끼운 글이 모음으로 시작하면, 첫 칸의 첫소리는 'ㅇ' 이다
+pub vowel-head-syl : (s : ℕ × ℕ × ℕ) (o : Option ℕ) (o2 : Option (List ℕ)) (out : List ℕ)
+    → combine s.0 s.1 s.2 ≡ o → opt_cons2 o o2 ≡ Some out → starts_with_vowel out ≡ true → s.0 ≡ 12615
+vowel-head-syl s None o2 out e h hv = grind_qf
+vowel-head-syl s (Some d) None out e h hv = grind_qf
+vowel-head-syl s (Some d) (Some ys) out e h hv =
+  let f = combine-facts s.0 s.1 s.2 d e in
+  let o11 : onset d ≡ 11 = grind_qf in
+  let g = index-get s.0 cho_table 11 (f.1 ∙ ap Some o11) in
+  grind_qf
+
+pub vowel-head-plain : (c : ℕ) (o : Option (List ℕ)) (out : List ℕ) → is_syllable c ≡ false
+    → opt_cons c o ≡ Some out → starts_with_vowel out ≡ false
+vowel-head-plain c None out hc h = grind_qf
+vowel-head-plain c (Some ys) out hc h = grind_qf
+
+pub vowel-head-case : (c : ℕ) (rest : List ℕ) (ss : List (ℕ × ℕ × ℕ)) (out : List ℕ) (b : Bool) → is_syllable c ≡ b
+    → reassemble (c ∷ rest) ss ≡ Some out → starts_with_vowel out ≡ true → head_onset ss ≡ 12615
+vowel-head-case c rest ss out false hc h hv =
+  let e = reassemble-plain c rest ss hc in
+  let no = vowel-head-plain c (reassemble rest ss) out hc (sym e ∙ h) in
+  grind_qf
+vowel-head-case c rest [] out true hc h hv = grind_qf
+vowel-head-case c rest (s ∷ ss) out true hc h hv =
+  let e : reassemble (c ∷ rest) (s ∷ ss) ≡ opt_cons2 (combine s.0 s.1 s.2) (reassemble rest ss) = grind_qf in
+  vowel-head-syl s (combine s.0 s.1 s.2) (reassemble rest ss) out refl (sym e ∙ h) hv
+
+pub vowel-head : (cs : List ℕ) (ss : List (ℕ × ℕ × ℕ)) (out : List ℕ) → reassemble cs ss ≡ Some out
+    → starts_with_vowel out ≡ true → head_onset ss ≡ 12615
+vowel-head [] ss out h hv = grind_qf
+vowel-head (c ∷ rest) ss out h hv = vowel-head-case c rest ss out (is_syllable c) refl h hv
+
+-- 음절 하나를 앞에 붙여도 표준 발음의 꼴이다
+pub said-cons-syl-case : (d : ℕ) (ys : List ℕ) (s2 h : ℕ) (b : Bool) → starts_with_vowel ys ≡ b → syllable d ≡ true
+    → index_of s2 JONG_SLOT ≡ Some (coda d)
+    → coda_fine s2 h ≡ true → (starts_with_vowel ys ≡ true → h ≡ 12615) → said_ok ys ≡ true
+    → said_ok (d ∷ ys) ≡ true
+said-cons-syl-case d ys s2 h false hb hs hi hf hv hy =
+  let g : opt_fine (Some (coda d)) h ≡ true = sym (ap (λ o. opt_fine o h) hi) ∙ hf in
+  grind_qf
+said-cons-syl-case d ys s2 h true hb hs hi hf hv hy =
+  let g : opt_fine (Some (coda d)) h ≡ true = sym (ap (λ o. opt_fine o h) hi) ∙ hf in
+  let e : h ≡ 12615 = hv hb in
+  grind_qf
+
+pub said-cons-syl : (d : ℕ) (ys : List ℕ) (s2 h : ℕ) → syllable d ≡ true → index_of s2 JONG_SLOT ≡ Some (coda d)
+    → coda_fine s2 h ≡ true → (starts_with_vowel ys ≡ true → h ≡ 12615) → said_ok ys ≡ true
+    → said_ok (d ∷ ys) ≡ true
+said-cons-syl d ys s2 h hs hi hf hv hy = said-cons-syl-case d ys s2 h (starts_with_vowel ys) refl hs hi hf hv hy
+
+pub said-syl : (s : ℕ × ℕ × ℕ) (ss : List (ℕ × ℕ × ℕ)) (rest : List ℕ) (o : Option ℕ) (o2 : Option (List ℕ)) (out : List ℕ)
+    → combine s.0 s.1 s.2 ≡ o → reassemble rest ss ≡ o2 → opt_cons2 o o2 ≡ Some out
+    → tri_ok (s ∷ ss) ≡ true
+    → ((ys : List ℕ) → reassemble rest ss ≡ Some ys → said_ok ys ≡ true)
+    → said_ok out ≡ true
+said-syl s ss rest None o2 out e1 e2 h ht ih = grind_qf
+said-syl s ss rest (Some d) None out e1 e2 h ht ih = grind_qf
+said-syl s ss rest (Some d) (Some ys) out e1 e2 h ht ih =
+  let f = combine-facts s.0 s.1 s.2 d e1 in
+  let hf : coda_fine s.2 (head_onset ss) ≡ true = grind_qf in
+  let one = said-cons-syl d ys s.2 (head_onset ss) f.0 f.2 hf (λ hv. vowel-head rest ss ys e2 hv) (ih ys e2) in
+  let eo : out ≡ d ∷ ys = grind_qf in
+  grind_qf
+
+pub said-plain : (c : ℕ) (o : Option (List ℕ)) (out : List ℕ) → is_syllable c ≡ false → jamo_letter c ≡ false
+    → opt_cons c o ≡ Some out → ((ys : List ℕ) → o ≡ Some ys → said_ok ys ≡ true) → said_ok out ≡ true
+said-plain c None out hs hj h ih = grind_qf
+said-plain c (Some ys) out hs hj h ih = let r = ih ys refl in grind_qf
+
+-- 처리한 칸을 낱자 없는 어절에 다시 끼우면 표준 발음의 꼴이다
+pub no-jamo-tail : (c : ℕ) (rest : List ℕ) → no_jamo (c ∷ rest) ≡ true → no_jamo rest ≡ true
+no-jamo-tail c rest h = grind_qf
+
+pub said-reassemble-case : (c : ℕ) (rest : List ℕ) (ss : List (ℕ × ℕ × ℕ)) (out : List ℕ) (b : Bool) → is_syllable c ≡ b
+    → no_jamo (c ∷ rest) ≡ true → tri_ok ss ≡ true → reassemble (c ∷ rest) ss ≡ Some out
+    → ((ss2 : List (ℕ × ℕ × ℕ)) (ys : List ℕ) → tri_ok ss2 ≡ true → reassemble rest ss2 ≡ Some ys → said_ok ys ≡ true)
+    → said_ok out ≡ true
+said-reassemble-case c rest ss out false hc hj ht h rec =
+  let hjc : jamo_letter c ≡ false = grind_qf in
+  let hjr : no_jamo rest ≡ true = grind_qf in
+  said-plain c (reassemble rest ss) out hc hjc (sym (reassemble-plain c rest ss hc) ∙ h)
+    (λ ys e. rec ss ys ht e)
+said-reassemble-case c rest [] out true hc hj ht h rec = grind_qf
+said-reassemble-case c rest (s ∷ ss) out true hc hj ht h rec =
+  let hjr : no_jamo rest ≡ true = grind_qf in
+  let hts : tri_ok ss ≡ true = grind_qf in
+  let e : reassemble (c ∷ rest) (s ∷ ss) ≡ opt_cons2 (combine s.0 s.1 s.2) (reassemble rest ss) = grind_qf in
+  said-syl s ss rest (combine s.0 s.1 s.2) (reassemble rest ss) out refl refl (sym e ∙ h) ht
+    (λ ys e2. rec ss ys hts e2)
+
+pub said-reassemble : (cs : List ℕ) (ss : List (ℕ × ℕ × ℕ)) (out : List ℕ) → no_jamo cs ≡ true → tri_ok ss ≡ true
+    → reassemble cs ss ≡ Some out → said_ok out ≡ true
+said-reassemble [] ss out hj ht h = grind_qf
+said-reassemble (c ∷ rest) ss out hj ht h = said-reassemble-case c rest ss out (is_syllable c) refl hj ht h
+    (λ ss2 ys h2 e2. said-reassemble rest ss2 ys (no-jamo-tail c rest hj) h2 e2)
+
+pub said-phrase : (ph out : List ℕ) → no_jamo ph ≡ true → phrase_out false ph ≡ Some out → said_ok out ≡ true
+said-phrase ph out hj h = said-reassemble ph (process false ph 0 (syllables ph)) out hj (tri-all ph ph 0) h
+
+-- ── 어절을 띄어쓰기로 잇기 ────────────────────────────────────────────
+
+pub vowel-append : (xs ys : List ℕ) → starts_with_vowel (xs ++ (32 ∷ ys)) ≡ starts_with_vowel xs
+vowel-append [] ys = refl
+vowel-append (x ∷ r) ys = refl
+
+pub said-append : (xs ys : List ℕ) → said_ok xs ≡ true → said_ok ys ≡ true → said_ok (xs ++ (32 ∷ ys)) ≡ true
+said-append [] ys hx hy = grind_qf
+said-append (x ∷ r) ys hx hy =
+  let hr : said_ok r ≡ true = grind_qf in
+  let ih = said-append r ys hr hy in
+  let hv = vowel-append r ys in
+  grind_qf (ih, hv)
+
+abbrev pub all_no_jamo : List (List ℕ) → Bool
+all_no_jamo [] = true
+all_no_jamo (p ∷ ps) = no_jamo p && all_no_jamo ps
+
+pub said-join-two : (o1 o2 : Option (List ℕ)) (p : List ℕ) → opt_append o1 (opt_cons 32 o2) ≡ Some p
+    → ((xs : List ℕ) → o1 ≡ Some xs → said_ok xs ≡ true) → ((ys : List ℕ) → o2 ≡ Some ys → said_ok ys ≡ true)
+    → said_ok p ≡ true
+said-join-two None o2 p h k1 k2 = grind_qf
+said-join-two (Some xs) None p h k1 k2 = grind_qf
+said-join-two (Some xs) (Some ys) p h k1 k2 =
+  let e : p ≡ xs ++ (32 ∷ ys) = grind_qf in
+  grind_qf (said-append xs ys (k1 xs refl) (k2 ys refl))
+
+pub said-join : (ps : List (List ℕ)) (p : List ℕ) → all_no_jamo ps ≡ true → join_phrases false ps ≡ Some p → said_ok p ≡ true
+said-join [] p hj h = grind_qf
+said-join (q ∷ []) p hj h = let hq : no_jamo q ≡ true = grind_qf in said-phrase q p hq h
+said-join (q ∷ (q2 ∷ ps)) p hj h =
+  let hq : no_jamo q ≡ true = grind_qf in
+  let hr : all_no_jamo (q2 ∷ ps) ≡ true = grind_qf in
+  said-join-two (phrase_out false q) (join_phrases false (q2 ∷ ps)) p h
+    (λ xs e. said-phrase q xs hq e) (λ ys e. said-join (q2 ∷ ps) ys hr e)
+
+pub split-push : (c : ℕ) (ps : List (List ℕ)) → jamo_letter c ≡ false → all_no_jamo ps ≡ true
+    → all_no_jamo (push_front c ps) ≡ true
+split-push c [] hc hp = grind_qf
+split-push c (p ∷ ps) hc hp = grind_qf
+
+pub split-no-jamo-case : (c : ℕ) (rest : List ℕ) (b : Bool) → eqb c 32 ≡ b → no_jamo (c ∷ rest) ≡ true
+    → all_no_jamo (split_spaces rest) ≡ true → all_no_jamo (split_spaces (c ∷ rest)) ≡ true
+split-no-jamo-case c rest true hb h rec =
+  let hr : no_jamo rest ≡ true = grind_qf in
+  grind_qf rec
+split-no-jamo-case c rest false hb h rec =
+  let hr : no_jamo rest ≡ true = grind_qf in
+  let hc : jamo_letter c ≡ false = grind_qf in
+  grind_qf (split-push c (split_spaces rest) hc rec)
+
+pub split-no-jamo : (text : List ℕ) → no_jamo text ≡ true → all_no_jamo (split_spaces text) ≡ true
+split-no-jamo [] h = refl
+split-no-jamo (c ∷ rest) h = split-no-jamo-case c rest (eqb c 32) refl h (split-no-jamo rest (no-jamo-tail c rest h))
+
+-- ── 예외 단어 (es-hangul 이 통째로 정해 둔 발음 6개) ───────────────────
+
+abbrev pub all_said : List ℕ → Bool
+all_said [] = true
+all_said (k ∷ ks) = said_ok (word EXCEPTION_TO k) && all_said ks
+
+pub said-scan-case : (text : List ℕ) (k : ℕ) (ks : List ℕ) (w : List ℕ) (b : Bool) → list_eqb text (word EXCEPTION_FROM k) ≡ b
+    → all_said (k ∷ ks) ≡ true → exception_scan text (k ∷ ks) ≡ Some w
+    → (all_said ks ≡ true → exception_scan text ks ≡ Some w → said_ok w ≡ true) → said_ok w ≡ true
+said-scan-case text k ks w true hb ha h rec = let e : w ≡ word EXCEPTION_TO k = grind_qf in grind_qf
+said-scan-case text k ks w false hb ha h rec =
+  let hr : all_said ks ≡ true = grind_qf in
+  let e : exception_scan text ks ≡ Some w = grind_qf in
+  rec hr e
+
+pub said-scan : (text : List ℕ) (ks : List ℕ) (w : List ℕ) → all_said ks ≡ true → exception_scan text ks ≡ Some w
+    → said_ok w ≡ true
+said-scan text [] w ha h = grind_qf
+said-scan text (k ∷ ks) w ha h = said-scan-case text k ks w (list_eqb text (word EXCEPTION_FROM k)) refl ha h
+    (λ hr e. said-scan text ks w hr e)
+
+pub said-exception : (text w : List ℕ) → exception text ≡ Some w → said_ok w ≡ true
+said-exception text w h = said-scan text [ 0, 1, 2, 3, 4, 5 ] w refl h
+
+-- ── 문장 ──────────────────────────────────────────────────────────────
+
+pub said-or-else : (o : Option (List ℕ)) (o2 : Option (List ℕ)) (p : List ℕ) → or_else o o2 ≡ Some p
+    → ((w : List ℕ) → o ≡ Some w → said_ok w ≡ true) → ((w : List ℕ) → o2 ≡ Some w → said_ok w ≡ true)
+    → said_ok p ≡ true
+said-or-else None o2 p h k1 k2 = k2 p h
+said-or-else (Some w) o2 p h k1 k2 = let e : w ≡ p = grind_qf in grind_qf (k1 w refl)
+
+pub said-standardize-case : (text p : List ℕ) (b : Bool) → eqb (length text) 0 ≡ b → no_jamo text ≡ true
+    → standardize text false ≡ Some p → said_ok p ≡ true
+said-standardize-case text p true hb hj h = let e : p ≡ [] = grind_qf in grind_qf
+said-standardize-case text p false hb hj h =
+  let e : or_else (exception text) (join_phrases false (split_spaces text)) ≡ Some p = grind_qf in
+  said-or-else (exception text) (join_phrases false (split_spaces text)) p e
+    (λ w ew. said-exception text w ew)
+    (λ w ew. said-join (split_spaces text) w (split-no-jamo text hj) ew)
+
+-- es-hangul 의 표준 발음 변환(경음화 없이)은 낱자 없는 글을 늘 표준 발음의 꼴로 바꾼다
+pub said-standardize : (text p : List ℕ) → no_jamo text ≡ true → standardize text false ≡ Some p → said_ok p ≡ true
+said-standardize text p hj h = said-standardize-case text p (eqb (length text) 0) refl hj h
+
+-- ═══ 정리: romanize 는 로마자 표기법 제2장대로 적는다 ═══
+-- 한글 호환 자모 낱자(ㄱ~ㅣ)가 없는 글 text 를 es-hangul 이 발음 p 로 바꾸면, romanize text 는 p 를 규정대로 옮긴
+-- 것이다. p 에 대한 가정은 없다 (Standard.romanize-standard 의 pronounced 가정을 이 정리가 없앴다).
+pub romanize-standard-text : (text p : List ℕ) → no_jamo text ≡ true → standardize text false ≡ Some p
+    → romanize text ≡ Some (romanize_std p)
+romanize-standard-text text p hj e = ap opt_roman e ∙ ap Some (roman-said p (said-standardize text p hj e))

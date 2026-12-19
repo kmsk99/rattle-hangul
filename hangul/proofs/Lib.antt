@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Roundtrip
 pub mod NumberRead
 pub mod Standard
+pub mod StandardRoman
 
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, drop_next, at_take
