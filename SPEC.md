@@ -76,7 +76,11 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     앞 음절 받침과 다음 초성이 겹받침을 만들었다가 모음에서 다시 갈라지는 두 걸음은 받침 28 × 초성 19 표 계산과
     `grind_qf` 로, 누적값의 앞부분이 바뀌지 않는다는 것(`fold-local`)은 귀납으로 보였다.
     가정을 "음절 또는 자모"로 넓히면 빌드가 거부한다.
-- **증명 안 됨**: 아래 "정리 후보"의 나머지(두벌식 왕복, 단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
+  - 두벌식 왕복 `qwerty-roundtrip`: `all_syllables s ≡ true → qwerty_to_hangul (keys (disassemble s)) ≡ Some s`
+    (빈 글 포함). `keys (disassemble s)` 는 `hangul_to_qwerty` 의 계약, `qwerty_to_hangul` 은 그 함수의 계약 명세다.
+    음절을 푼 홑자모마다 `letter_of (key_of x) ≡ x` 이고 `parts x ≡ [ x ]` 임을 11,172개 계산으로 보이고,
+    분해·조합 왕복으로 넘겼다.
+- **증명 안 됨**: 아래 "정리 후보"의 나머지(단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
   정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
   "표준 발음법대로"를 뜻하지 않는다.
@@ -116,7 +120,7 @@ assemble·removeLastCharacter·getJungseong·getJongseong·keyboard 3종·발음
 
 - `decompose (compose a b c) = (a, b, c)`, compose 단사.
 - ~~완성형 음절 문자열 s: `assemble (disassemble s) = s` (1,783만 쌍).~~ 증명됨 (위).
-- 완성형 음절 문자열 s: `qwerty_to_hangul (hangul_to_qwerty s) = s` (201만).
+- ~~완성형 음절 문자열 s: `qwerty_to_hangul (hangul_to_qwerty s) = s` (201만).~~ 증명됨 (위).
 - number_to_hangul 단사 (115만).
 
 ## Open question

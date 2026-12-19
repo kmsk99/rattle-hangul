@@ -64,10 +64,11 @@ choseong_of c =
 명세끼리의 정리도 같은 빌드에서 검사합니다([`hangul/proofs/Roundtrip.antt`](hangul/proofs/Roundtrip.antt)).
 
 - **분해·조합 왕복**: 완성형 음절만으로 된 비어 있지 않은 글 `s`는 `assemble(disassemble(s)) = Some(s)`입니다. 빈 글은 es-hangul처럼 `None`입니다.
+- **두벌식 왕복**: 완성형 음절만으로 된 모든 글 `s`(빈 글 포함)는 `qwerty_to_hangul(hangul_to_qwerty(s)) = Some(s)`입니다. 두벌식으로 친 한글은 원래 글로 돌아옵니다.
 
 아직 증명하지 않은 것도 있습니다.
 
-- 두벌식 왕복과 숫자 읽기의 단사성. 실험으로는 반례가 없지만 증명은 다음 단계입니다.
+- 숫자 읽기의 단사성. 실험으로는 반례가 없지만 증명은 다음 단계입니다.
 - 낱자가 섞인 글의 왕복. `ㅗㅏ`는 `ㅘ`로 합쳐지므로 성립하지 않습니다.
 - 실행 파일 수준의 정리. 지금 정리는 라이브러리에 있습니다.
 - 발음 모듈의 명세는 es-hangul의 규칙 처리 순서를 옮긴 것입니다. 그래서 "명세대로 동작한다"가 "표준 발음법대로 발음한다"를 뜻하지는 않습니다.
@@ -121,7 +122,6 @@ bazel run //examples/usage           # 사용 예시 실행
 
 ## 다음 단계
 
-- 두벌식 왕복 정리: 완성형 음절로 된 모든 문자열 `s`에 대해 `qwerty_to_hangul(hangul_to_qwerty(s)) = Some(s)`
 - `number_to_hangul`의 단사성
 - 실행 파일 수준의 정리
 

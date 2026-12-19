@@ -14,6 +14,7 @@ from Rattle.hangul.specs.Syllable use
 from Rattle.hangul.specs.Compose use
     is_jamo, bin, fold, after, assemble_parts, assemble, last_of, init_of, cons_to_cho, jong_of, jong_pair,
     jong_rest, jong_last, pair_step
+from Rattle.hangul.specs.Keyboard use key_of, letter_of, keys, letters, qwerty_to_hangul
 from native.List use length-append, get_or-append_right, take-append, take_of_length-le
 from std.List use append-nil, append_assoc
 
@@ -234,11 +235,11 @@ assemble-syllables c rest h =
 pub assemble-empty : assemble [] ≡ None
 assemble-empty = refl
 
--- ═══ 홑자모: 음절을 푼 자모는 더 풀리지 않는다 ═══
+-- ═══ 홑자모: 음절을 푼 자모는 더 풀리지 않고, 키로 바꿨다가 되돌리면 그대로다 ═══
 
--- 자모 x 를 풀면 [ x ]
+-- 자모 x 를 풀면 [ x ] 이고, 키로 바꿨다 되돌려도 x
 abbrev pub simple_ok : ℕ → Bool
-simple_ok x = one_of (Some (parts x)) x
+simple_ok x = eqb (letter_of (key_of x)) x && one_of (Some (parts x)) x
 
 abbrev pub all_simple : List ℕ → Bool
 all_simple [] = true
@@ -266,6 +267,13 @@ simple-disassemble (c ∷ rest) h =
   let hr : all_syllables rest ≡ true = grind_qf in
   all_simple-append (parts c) (disassemble rest) (simple-syl c hc) (simple-disassemble rest hr)
 
+pub letters-keys : (xs : List ℕ) → all_simple xs ≡ true → letters (keys xs) ≡ xs
+letters-keys [] h = refl
+letters-keys (x ∷ r) h =
+  let hr : all_simple r ≡ true = grind_qf in
+  let hx : letter_of (key_of x) ≡ x = grind_qf in
+  grind_qf (letters-keys r hr)
+
 pub disassemble-simple : (xs : List ℕ) → all_simple xs ≡ true → disassemble xs ≡ xs
 disassemble-simple [] h = refl
 disassemble-simple (x ∷ r) h =
@@ -280,3 +288,16 @@ pub assemble-disassemble : (c : ℕ) (rest : List ℕ) → all_syllables (c ∷ 
 assemble-disassemble c rest h =
   ap assemble_parts (disassemble-simple (disassemble (c ∷ rest)) (simple-disassemble (c ∷ rest) h))
   ∙ assemble-syllables c rest h
+
+-- ═══ 정리 2: 두벌식 왕복. 완성형 음절만으로 된 글을 키로 바꿨다가 되돌리면 원래 글이다 ═══
+-- hangul_to_qwerty 의 계약은 keys (disassemble s), qwerty_to_hangul 의 계약은 명세 qwerty_to_hangul 이다.
+pub qwerty-roundtrip : (s : List ℕ) → all_syllables s ≡ true → qwerty_to_hangul (keys (disassemble s)) ≡ Some s
+qwerty-roundtrip [] h = refl
+qwerty-roundtrip (c ∷ rest) h =
+  let hc : is_syllable c ≡ true = grind_qf in
+  let tl = drop 2 (syllable_parts c) ++ disassemble rest in
+  let e : keys (disassemble (c ∷ rest)) ≡ key_of (first_jamo c) ∷ keys (first_vowel c ∷ tl) =
+    ap (λ xs. keys (xs ++ disassemble rest)) (parts-shape c hc) in
+  ap qwerty_to_hangul e
+  ∙ ap assemble (ap letters (sym e) ∙ letters-keys (disassemble (c ∷ rest)) (simple-disassemble (c ∷ rest) h))
+  ∙ assemble-disassemble c rest h
