@@ -1,0 +1,684 @@
+-- 출력 한 줄의 코드포인트는 모두 유니코드 스칼라 값이다(입력 줄이 UTF-8 일 때).
+-- 그래서 specs/Run.antt 의 enc_cp 가 U+FFFD 로 바꾸는 갈래는 한 번도 쓰이지 않고, 출력 한 줄은
+-- 코드포인트를 그대로 UTF-8 로 적은 것(encode_all)이다.
+-- 필드마다 "스칼라를 넣으면 스칼라만 나온다"를 명세 함수 하나씩 보인다. 글자 하나를 받는 함수는
+-- 0..65535 를 모두 계산해 확인하고(65536 이상은 그대로 두거나 버린다), 표는 원소를 모두 계산해 확인한다.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌, ◌≤◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from native.List use get_or
+from native.Bool use all_below, of_all_below
+from Rattle.hangul_cli.specs.Run use
+    scalar_b, enc_cp, enc_cps, out_cps, render_line, render_all, run_out, all_utf8, split_lines, max_u64, numeral, dec_u64, digits_b
+from Rattle.core.specs.Numbers.Decimal use value_after
+from Rattle.hangul_cli.specs.Line use
+    bool_text, none_text, dash_text, opt_text, tab_after, tab_join, josa_fields, text_fields, text_line, number_fields,
+    number_line
+from Rattle.hangul_cli.crate.proofs.Facts use scalar-in, scalar-out, enc-scalar
+from Rattle.core.specs.Text.Utf8 use IsScalar, IsUtf8, AreScalars, encode, encode_all
+from Rattle.core.specs.Text.Str use is_utf8
+from Rattle.core.specs.Text.Characters use characters_of
+from Rattle.core.specs.Lemmas.Text.Str use test_out
+from Rattle.core.specs.Lemmas.Text.Characters use has_its_characters
+from Rattle.hangul.specs.Syllable use has_batchim
+from Rattle.hangul.types use Any, Single, Double
+from Rattle.hangul.specs.Compose use pick_index
+from std.List use append-nil, append_assoc
+from Rattle.hangul.specs.Syllable use
+    is_syllable, cho_table, parts, disassemble, choseong_of, choseongs
+from Rattle.hangul.specs.Compose use
+    is_jamo, joinable, pair_step, bin, fold, after, assemble_parts, assemble, last_of, init_of, shorten,
+    remove_last_character, jungseong_of, jungseongs, jongseong_of, jongseongs, nz1, nz_range, josa_forms, form, josa
+from Rattle.hangul.specs.Keyboard use jamo_key, key_letter, key_of, letter_of, keys, letters, qwerty_to_hangul
+from Rattle.hangul.specs.Pronunciation use
+    JONG_SLOT, JUNG_SLOT, EXCEPTION_START, EXCEPTION_FROM, EXCEPTION_TO, ROMAN_CHO_1, ROMAN_CHO_2, ROMAN_JUNG_1,
+    ROMAN_JUNG_2, ROMAN_JUNG_3, ROMAN_JONG_DEFINED, ROMAN_JONG_1, ROMAN_JONG_2, UNDEFINED_TEXT, index_of, next_index,
+    opt_below, compose3, combine, opt_cons, opt_cons2, reassemble, phrase_out, push_front, split_spaces, opt_append,
+    join_phrases, exception_scan, exception, or_else, standardize, nz, vowel_roman, cho_roman, jong_roman,
+    syllable_roman, consonant_roman, char_roman, roman_list, opt_roman, romanize
+from Rattle.hangul.specs.Number use
+    numbers, decimals, cardinals, units, tens, susa_ones, classifiers, seosusa_ones, days_ones, days_tens,
+    days_tens_only, seumu, baek, unit_word, digit_word, group_words, ascii_group, piece, pieces, groups_text,
+    hangul_number, hangul_mixed, days_word, susa_word, ordinal, seosusa_word, amount_step, amount_front, amount_int,
+    dec_words, amount_text, amount_words, int_digits, dec_raw, strip_trailing, say
+from Rattle.hangul.specs.Number use join as njoin
+
+-- ── 목록이 모두 스칼라인가 ──────────────────────────────────────────────
+
+abbrev pub oks : List ℕ → Bool
+oks [] = true
+oks (c ∷ rest) = scalar_b c && oks rest
+
+abbrev pub opt_oks : Option (List ℕ) → Bool
+opt_oks None = true
+opt_oks (Some xs) = oks xs
+
+abbrev pub okss : List (List ℕ) → Bool
+okss [] = true
+okss (x ∷ rest) = oks x && okss rest
+
+pub oks-app : (a b : List ℕ) → oks (a ++ b) ≡ (oks a && oks b)
+oks-app [] b = refl
+oks-app (c ∷ r) b = grind_qf (oks-app r b)
+
+pub oks-app-in : (a b : List ℕ) → oks a ≡ true → oks b ≡ true → oks (a ++ b) ≡ true
+oks-app-in a b ha hb = grind_qf (oks-app a b, ha, hb)
+
+pub oks-take : (n : ℕ) (xs : List ℕ) → oks xs ≡ true → oks (take n xs) ≡ true
+oks-take zero xs h = grind_qf h
+oks-take (suc n) [] h = refl
+oks-take (suc n) (c ∷ r) h = grind_qf (h, oks-take n r (grind_qf h))
+
+pub oks-drop : (n : ℕ) (xs : List ℕ) → oks xs ≡ true → oks (drop n xs) ≡ true
+oks-drop zero xs h = grind_qf h
+oks-drop (suc n) [] h = refl
+oks-drop (suc n) (c ∷ r) h = grind_qf (oks-drop n r (grind_qf h))
+
+pub get-ok : (t : List ℕ) (i d : ℕ) → oks t ≡ true → scalar_b d ≡ true → scalar_b (get_or t i d) ≡ true
+get-ok [] i d h hd = hd
+get-ok (c ∷ r) zero d h hd = grind_qf h
+get-ok (c ∷ r) (suc i) d h hd = grind_qf (get-ok r i d (grind_qf h) hd)
+
+pub getl-ok : (t : List (List ℕ)) (i : ℕ) → okss t ≡ true → oks (get_or t i []) ≡ true
+getl-ok [] i h = refl
+getl-ok (x ∷ r) zero h = grind_qf h
+getl-ok (x ∷ r) (suc i) h = grind_qf (getl-ok r i (grind_qf h))
+
+pub small : (c : ℕ) → c < 55296 → scalar_b c ≡ true
+small c h = grind_qf h
+
+pub last-ok : (xs : List ℕ) → oks xs ≡ true → scalar_b (last_of xs) ≡ true
+last-ok xs h = get-ok xs (length xs - 1) 0 h refl
+
+pub init-ok : (xs : List ℕ) → oks xs ≡ true → oks (init_of xs) ≡ true
+init-ok xs h = oks-take (length xs - 1) xs h
+
+-- ── 글자 하나: 0..65535 는 계산으로, 그 위는 그대로 두거나 버린다 ──────
+
+abbrev pub pt_parts : ℕ → Bool
+pt_parts c = not (scalar_b c) || oks (parts c)
+
+abbrev pub pt_cho : ℕ → Bool
+pt_cho c = not (scalar_b c) || oks (choseong_of c)
+
+abbrev pub pt_jung : ℕ → Bool
+pt_jung c = not (scalar_b c) || oks (jungseong_of c)
+
+abbrev pub pt_jong : ℕ → Bool
+pt_jong c = not (scalar_b c) || oks (jongseong_of c)
+
+abbrev pub pt_short : ℕ → Bool
+pt_short c = not (scalar_b c) || oks (shorten c)
+
+pub parts-low : (c : ℕ) → c < 65536 → pt_parts c ≡ true
+parts-low = of_all_below 65536 pt_parts refl
+
+pub cho-low : (c : ℕ) → c < 65536 → pt_cho c ≡ true
+cho-low = of_all_below 65536 pt_cho refl
+
+pub jung-low : (c : ℕ) → c < 65536 → pt_jung c ≡ true
+jung-low = of_all_below 65536 pt_jung refl
+
+pub jong-low : (c : ℕ) → c < 65536 → pt_jong c ≡ true
+jong-low = of_all_below 65536 pt_jong refl
+
+pub short-low : (c : ℕ) → c < 65536 → pt_short c ≡ true
+short-low = of_all_below 65536 pt_short refl
+
+pub parts-high : (c : ℕ) → 65536 ≤ c → parts c ≡ [ c ]
+parts-high c h = grind_qf h
+
+pub cho-high : (c : ℕ) → 65536 ≤ c → choseong_of c ≡ []
+cho-high c h = grind_qf h
+
+pub jung-high : (c : ℕ) → 65536 ≤ c → jungseong_of c ≡ []
+jung-high c h = grind_qf h
+
+pub jong-high : (c : ℕ) → 65536 ≤ c → jongseong_of c ≡ []
+jong-high c h = grind_qf h
+
+pub short-high : (c : ℕ) → 65536 ≤ c → shorten c ≡ []
+short-high c h = grind_qf h
+
+pub parts-case : (c : ℕ) (b : Bool) → ltb c 65536 ≡ b → scalar_b c ≡ true → oks (parts c) ≡ true
+parts-case c true e h = grind_qf (h, parts-low c (grind_qf e))
+parts-case c false e h = grind_qf (h, parts-high c (grind_qf e))
+
+pub cho-case : (c : ℕ) (b : Bool) → ltb c 65536 ≡ b → scalar_b c ≡ true → oks (choseong_of c) ≡ true
+cho-case c true e h = grind_qf (h, cho-low c (grind_qf e))
+cho-case c false e h = grind_qf (cho-high c (grind_qf e))
+
+pub jung-case : (c : ℕ) (b : Bool) → ltb c 65536 ≡ b → scalar_b c ≡ true → oks (jungseong_of c) ≡ true
+jung-case c true e h = grind_qf (h, jung-low c (grind_qf e))
+jung-case c false e h = grind_qf (jung-high c (grind_qf e))
+
+pub jong-case : (c : ℕ) (b : Bool) → ltb c 65536 ≡ b → scalar_b c ≡ true → oks (jongseong_of c) ≡ true
+jong-case c true e h = grind_qf (h, jong-low c (grind_qf e))
+jong-case c false e h = grind_qf (jong-high c (grind_qf e))
+
+pub short-case : (c : ℕ) (b : Bool) → ltb c 65536 ≡ b → scalar_b c ≡ true → oks (shorten c) ≡ true
+short-case c true e h = grind_qf (h, short-low c (grind_qf e))
+short-case c false e h = grind_qf (short-high c (grind_qf e))
+
+-- ── Syllable ──────────────────────────────────────────────────────────
+
+pub disassemble-ok : (xs : List ℕ) → oks xs ≡ true → oks (disassemble xs) ≡ true
+disassemble-ok [] h = refl
+disassemble-ok (c ∷ r) h =
+  oks-app-in (parts c) (disassemble r) (parts-case c (ltb c 65536) refl (grind_qf h)) (disassemble-ok r (grind_qf h))
+
+pub choseongs-ok : (xs : List ℕ) → oks xs ≡ true → oks (choseongs xs) ≡ true
+choseongs-ok [] h = refl
+choseongs-ok (c ∷ r) h =
+  oks-app-in (choseong_of c) (choseongs r) (cho-case c (ltb c 65536) refl (grind_qf h)) (choseongs-ok r (grind_qf h))
+
+-- ── Compose ───────────────────────────────────────────────────────────
+
+pub jungseongs-ok : (xs : List ℕ) → oks xs ≡ true → oks (jungseongs xs) ≡ true
+jungseongs-ok [] h = refl
+jungseongs-ok (c ∷ r) h =
+  oks-app-in (jungseong_of c) (jungseongs r) (jung-case c (ltb c 65536) refl (grind_qf h)) (jungseongs-ok r (grind_qf h))
+
+pub jongseongs-ok : (xs : List ℕ) → oks xs ≡ true → oks (jongseongs xs) ≡ true
+jongseongs-ok [] h = refl
+jongseongs-ok (c ∷ r) h =
+  oks-app-in (jongseong_of c) (jongseongs r) (jong-case c (ltb c 65536) refl (grind_qf h)) (jongseongs-ok r (grind_qf h))
+
+pub remove-ok : (xs : List ℕ) → oks xs ≡ true → oks (remove_last_character xs) ≡ true
+remove-ok [] h = refl
+remove-ok (c ∷ r) h =
+  oks-app-in (init_of (c ∷ r)) (shorten (last_of (c ∷ r))) (init-ok (c ∷ r) h)
+    (short-case (last_of (c ∷ r)) (ltb (last_of (c ∷ r)) 65536) refl (last-ok (c ∷ r) h))
+
+pub josa_forms-ok : oks josa_forms ≡ true
+josa_forms-ok = refl
+
+pub nz_range-ok : (b k : ℕ) → oks (nz_range josa_forms b k) ≡ true
+nz_range-ok b zero = refl
+nz_range-ok b (suc k) =
+  oks-app-in (nz_range josa_forms b k) (nz1 (get_or josa_forms (b + k) 0)) (nz_range-ok b k)
+    (grind_qf (get-ok josa_forms (b + k) 0 josa_forms-ok refl))
+
+pub form-ok : (kind which : ℕ) → oks (form kind which) ≡ true
+form-ok kind which = nz_range-ok (kind * 8 + which * 4) 4
+
+pub josa-ok : (xs : List ℕ) (kind : ℕ) → oks xs ≡ true → oks (josa xs kind) ≡ true
+josa-ok [] kind h = refl
+josa-ok (c ∷ r) kind h = oks-app-in (c ∷ r) (form kind _) h (form-ok kind _)
+
+-- ── 조합 (assemble) ──────────────────────────────────────────────────
+
+abbrev pub pstep_ok : ℕ → ℕ → Bool
+pstep_ok s j = opt_oks (pair_step s j)
+
+pub pstep-syl : (i : ℕ) → i < 11172 → all_below 51 (λ k. pstep_ok (44032 + i) (12593 + k)) ≡ true
+pstep-syl = of_all_below 11172 (λ i. all_below 51 (λ k. pstep_ok (44032 + i) (12593 + k))) refl
+
+pub pstep-jamo : (i : ℕ) → i < 51 → all_below 51 (λ k. pstep_ok (12593 + i) (12593 + k)) ≡ true
+pstep-jamo = of_all_below 51 (λ i. all_below 51 (λ k. pstep_ok (12593 + i) (12593 + k))) refl
+
+pub pstep-at : (s j : ℕ) → all_below 51 (λ k. pstep_ok s (12593 + k)) ≡ true → is_jamo j ≡ true → pstep_ok s j ≡ true
+pstep-at s j h hj =
+  let e : 12593 + (j - 12593) ≡ j = grind_qf hj in
+  subst (λ y. pstep_ok s y ≡ true) e (of_all_below 51 (λ k. pstep_ok s (12593 + k)) h (j - 12593) (grind_qf hj))
+
+pub pstep-case : (s j : ℕ) (b : Bool) → is_syllable s ≡ b → joinable s j ≡ true → pstep_ok s j ≡ true
+pstep-case s j true e h =
+  let es : 44032 + (s - 44032) ≡ s = grind_qf e in
+  pstep-at s j (subst (λ x. all_below 51 (λ k. pstep_ok x (12593 + k)) ≡ true) es (pstep-syl (s - 44032) (grind_qf e)))
+    (grind_qf h)
+pstep-case s j false e h =
+  let es : 12593 + (s - 12593) ≡ s = grind_qf (e, h) in
+  pstep-at s j (subst (λ x. all_below 51 (λ k. pstep_ok x (12593 + k)) ≡ true) es (pstep-jamo (s - 12593) (grind_qf (e, h))))
+    (grind_qf h)
+
+pub after-ok : (p : List ℕ) (o : Option (List ℕ)) → oks p ≡ true → opt_oks o ≡ true → opt_oks (after p o) ≡ true
+after-ok p None hp ho = refl
+after-ok p (Some xs) hp ho = oks-app-in p xs hp ho
+
+pub bin-case : (acc : List ℕ) (j : ℕ) (b : Bool) → joinable (last_of acc) j ≡ b → oks acc ≡ true → scalar_b j ≡ true
+    → opt_oks (bin acc j) ≡ true
+bin-case acc j true e h hj =
+  let a = after-ok (init_of acc) (pair_step (last_of acc) j) (init-ok acc h)
+    (pstep-case (last_of acc) j (is_syllable (last_of acc)) refl e) in
+  grind_qf (e, a)
+bin-case acc j false e h hj =
+  let a = oks-app-in acc [ j ] h (grind_qf hj) in
+  grind_qf (e, a)
+
+pub fold-ok : (o : Option (List ℕ)) (xs : List ℕ) → opt_oks o ≡ true → oks xs ≡ true → opt_oks (fold o xs) ≡ true
+fold-ok None xs h hx = refl
+fold-ok (Some acc) [] h hx = h
+fold-ok (Some acc) (j ∷ r) h hx =
+  fold-ok (bin acc j) r (bin-case acc j (joinable (last_of acc) j) refl h (grind_qf hx)) (grind_qf hx)
+
+pub assemble_parts-ok : (xs : List ℕ) → oks xs ≡ true → opt_oks (assemble_parts xs) ≡ true
+assemble_parts-ok [] h = refl
+assemble_parts-ok (c ∷ r) h = fold-ok (Some [ c ]) r (grind_qf h) (grind_qf h)
+
+pub assemble-ok : (xs : List ℕ) → oks xs ≡ true → opt_oks (assemble xs) ≡ true
+assemble-ok xs h = assemble_parts-ok (disassemble xs) (disassemble-ok xs h)
+
+-- ── Keyboard ──────────────────────────────────────────────────────────
+
+pub key-ok : (c : ℕ) → scalar_b c ≡ true → scalar_b (key_of c) ≡ true
+key-ok c h = grind_qf (h, get-ok jamo_key (c - 12593) 0 refl refl)
+
+pub letter-ok : (c : ℕ) → scalar_b c ≡ true → scalar_b (letter_of c) ≡ true
+letter-ok c h = grind_qf (h, get-ok key_letter (c - 65) 0 refl refl)
+
+pub keys-ok : (xs : List ℕ) → oks xs ≡ true → oks (keys xs) ≡ true
+keys-ok [] h = refl
+keys-ok (c ∷ r) h = grind_qf (key-ok c (grind_qf h), keys-ok r (grind_qf h))
+
+pub letters-ok : (xs : List ℕ) → oks xs ≡ true → oks (letters xs) ≡ true
+letters-ok [] h = refl
+letters-ok (c ∷ r) h = grind_qf (letter-ok c (grind_qf h), letters-ok r (grind_qf h))
+
+pub qwerty-ok : (xs : List ℕ) → oks xs ≡ true → opt_oks (qwerty_to_hangul xs) ≡ true
+qwerty-ok [] h = refl
+qwerty-ok (c ∷ r) h = assemble-ok (letters (c ∷ r)) (letters-ok (c ∷ r) h)
+
+-- ── Pronunciation: standardize ───────────────────────────────────────
+
+abbrev pub opt_sc : Option ℕ → Bool
+opt_sc None = true
+opt_sc (Some x) = scalar_b x
+
+pub next-below : (o : Option ℕ) (n : ℕ) → opt_below o n ≡ true → opt_below (next_index o) (suc n) ≡ true
+next-below None n h = refl
+next-below (Some i) n h = grind_qf h
+
+pub idx-case : (x y : ℕ) (r : List ℕ) (b : Bool) → eqb y x ≡ b → opt_below (index_of x r) (length r) ≡ true
+    → opt_below (index_of x (y ∷ r)) (length (y ∷ r)) ≡ true
+idx-case x y r true e h = grind_qf e
+idx-case x y r false e h = grind_qf (e, next-below (index_of x r) (length r) h)
+
+pub idx-below : (x : ℕ) (t : List ℕ) → opt_below (index_of x t) (length t) ≡ true
+idx-below x [] = refl
+idx-below x (y ∷ r) = idx-case x y r (eqb y x) refl (idx-below x r)
+
+pub compose3-ok : (a b c : Option ℕ) → opt_below a 19 ≡ true → opt_below b 21 ≡ true → opt_below c 28 ≡ true
+    → opt_sc (compose3 a b c) ≡ true
+compose3-ok None b c ha hb hc = refl
+compose3-ok (Some l) None c ha hb hc = refl
+compose3-ok (Some l) (Some v) None ha hb hc = refl
+compose3-ok (Some l) (Some v) (Some t) ha hb hc = grind_qf (ha, hb, hc)
+
+pub combine-ok : (a b c : ℕ) → opt_sc (combine a b c) ≡ true
+combine-ok a b c =
+  compose3-ok (index_of a cho_table) (index_of b JUNG_SLOT) (index_of c JONG_SLOT)
+    (idx-below a cho_table) (idx-below b JUNG_SLOT) (idx-below c JONG_SLOT)
+
+pub opt_cons-ok : (c : ℕ) (o : Option (List ℕ)) → scalar_b c ≡ true → opt_oks o ≡ true → opt_oks (opt_cons c o) ≡ true
+opt_cons-ok c None h ho = refl
+opt_cons-ok c (Some xs) h ho = grind_qf (h, ho)
+
+pub opt_cons2-ok : (o : Option ℕ) (r : Option (List ℕ)) → opt_sc o ≡ true → opt_oks r ≡ true → opt_oks (opt_cons2 o r) ≡ true
+opt_cons2-ok None r h hr = refl
+opt_cons2-ok (Some c) r h hr = opt_cons-ok c r h hr
+
+pub reassemble-ok : (phrase : List ℕ) (ss : List (ℕ × ℕ × ℕ)) → oks phrase ≡ true → opt_oks (reassemble phrase ss) ≡ true
+reassemble-ok [] ss h = refl
+reassemble-ok (c ∷ rest) [] h =
+  grind_qf (opt_cons-ok c (reassemble rest []) (grind_qf h) (reassemble-ok rest [] (grind_qf h)))
+reassemble-ok (c ∷ rest) (s ∷ ss) h =
+  grind_qf (opt_cons2-ok (combine s.0 s.1 s.2) (reassemble rest ss) (combine-ok s.0 s.1 s.2) (reassemble-ok rest ss (grind_qf h)),
+    opt_cons-ok c (reassemble rest (s ∷ ss)) (grind_qf h) (reassemble-ok rest (s ∷ ss) (grind_qf h)))
+
+pub phrase-ok : (hard : Bool) (p : List ℕ) → oks p ≡ true → opt_oks (phrase_out hard p) ≡ true
+phrase-ok hard p h = reassemble-ok p _ h
+
+pub push_front-ok : (c : ℕ) (ps : List (List ℕ)) → scalar_b c ≡ true → okss ps ≡ true → okss (push_front c ps) ≡ true
+push_front-ok c [] h hp = grind_qf h
+push_front-ok c (p ∷ ps) h hp = grind_qf (h, hp)
+
+pub split-ok : (xs : List ℕ) → oks xs ≡ true → okss (split_spaces xs) ≡ true
+split-ok [] h = refl
+split-ok (c ∷ r) h =
+  grind_qf (split-ok r (grind_qf h), push_front-ok c (split_spaces r) (grind_qf h) (split-ok r (grind_qf h)))
+
+pub opt_append-ok : (a b : Option (List ℕ)) → opt_oks a ≡ true → opt_oks b ≡ true → opt_oks (opt_append a b) ≡ true
+opt_append-ok None b ha hb = refl
+opt_append-ok (Some xs) None ha hb = refl
+opt_append-ok (Some xs) (Some ys) ha hb = oks-app-in xs ys ha hb
+
+pub join-ok : (hard : Bool) (ps : List (List ℕ)) → okss ps ≡ true → opt_oks (join_phrases hard ps) ≡ true
+join-ok hard [] h = refl
+join-ok hard (p ∷ []) h = phrase-ok hard p (grind_qf h)
+join-ok hard (p ∷ (q ∷ ps)) h =
+  opt_append-ok (phrase_out hard p) (opt_cons 32 (join_phrases hard (q ∷ ps))) (phrase-ok hard p (grind_qf h))
+    (opt_cons-ok 32 (join_phrases hard (q ∷ ps)) refl (join-ok hard (q ∷ ps) (grind_qf h)))
+
+pub scan-ok : (text ks : List ℕ) → opt_oks (exception_scan text ks) ≡ true
+scan-ok text [] = refl
+scan-ok text (k ∷ ks) =
+  let w = oks-take (get_or EXCEPTION_START (suc k) 0 - get_or EXCEPTION_START k 0) (drop (get_or EXCEPTION_START k 0) EXCEPTION_TO)
+    (oks-drop (get_or EXCEPTION_START k 0) EXCEPTION_TO refl) in
+  grind_qf (w, scan-ok text ks)
+
+pub or_else-ok : (a b : Option (List ℕ)) → opt_oks a ≡ true → opt_oks b ≡ true → opt_oks (or_else a b) ≡ true
+or_else-ok None b ha hb = hb
+or_else-ok (Some w) b ha hb = ha
+
+pub standardize-ok : (xs : List ℕ) (hard : Bool) → oks xs ≡ true → opt_oks (standardize xs hard) ≡ true
+standardize-ok xs hard h =
+  grind_qf (or_else-ok (exception xs) (join_phrases hard (split_spaces xs)) (scan-ok xs [ 0, 1, 2, 3, 4, 5 ])
+    (join-ok hard (split_spaces xs) (split-ok xs h)))
+
+-- ── Pronunciation: romanize ──────────────────────────────────────────
+
+pub nz-ok : (x : ℕ) → scalar_b x ≡ true → oks (nz x) ≡ true
+nz-ok x h = grind_qf h
+
+pub cho_roman-ok : (l : ℕ) → oks (cho_roman l) ≡ true
+cho_roman-ok l =
+  oks-app-in (nz (get_or ROMAN_CHO_1 l 0)) (nz (get_or ROMAN_CHO_2 l 0))
+    (nz-ok (get_or ROMAN_CHO_1 l 0) (get-ok ROMAN_CHO_1 l 0 refl refl)) (nz-ok (get_or ROMAN_CHO_2 l 0) (get-ok ROMAN_CHO_2 l 0 refl refl))
+
+pub vowel_roman-ok : (v : ℕ) → oks (vowel_roman v) ≡ true
+vowel_roman-ok v =
+  oks-app-in (nz (get_or ROMAN_JUNG_1 v 0)) (nz (get_or ROMAN_JUNG_2 v 0) ++ nz (get_or ROMAN_JUNG_3 v 0))
+    (nz-ok (get_or ROMAN_JUNG_1 v 0) (get-ok ROMAN_JUNG_1 v 0 refl refl))
+    (oks-app-in (nz (get_or ROMAN_JUNG_2 v 0)) (nz (get_or ROMAN_JUNG_3 v 0))
+      (nz-ok (get_or ROMAN_JUNG_2 v 0) (get-ok ROMAN_JUNG_2 v 0 refl refl)) (nz-ok (get_or ROMAN_JUNG_3 v 0) (get-ok ROMAN_JUNG_3 v 0 refl refl)))
+
+pub jong_roman-ok : (t : ℕ) → oks (jong_roman t) ≡ true
+jong_roman-ok t =
+  let a = oks-app-in (nz (get_or ROMAN_JONG_1 t 0)) (nz (get_or ROMAN_JONG_2 t 0))
+    (nz-ok (get_or ROMAN_JONG_1 t 0) (get-ok ROMAN_JONG_1 t 0 refl refl)) (nz-ok (get_or ROMAN_JONG_2 t 0) (get-ok ROMAN_JONG_2 t 0 refl refl)) in
+  let u : oks UNDEFINED_TEXT ≡ true = refl in
+  grind_qf (a, u)
+
+pub syllable_roman-ok : (prev c : ℕ) → oks (syllable_roman prev c) ≡ true
+syllable_roman-ok prev c =
+  let f = cho_roman-ok (Rattle.hangul.specs.Pronunciation.cho_of c) in
+  let v = vowel_roman-ok (Rattle.hangul.specs.Pronunciation.jung_of c) in
+  let j = jong_roman-ok (Rattle.hangul.specs.Pronunciation.jong_of c) in
+  let vj = oks-app-in (vowel_roman (Rattle.hangul.specs.Pronunciation.jung_of c)) (jong_roman (Rattle.hangul.specs.Pronunciation.jong_of c)) v j in
+  let l : oks [ 108 ] ≡ true = refl in
+  grind_qf (f, vj, l, oks-app [ 108 ] (vowel_roman (Rattle.hangul.specs.Pronunciation.jung_of c) ++ jong_roman (Rattle.hangul.specs.Pronunciation.jong_of c)),
+    oks-app (cho_roman (Rattle.hangul.specs.Pronunciation.cho_of c)) (vowel_roman (Rattle.hangul.specs.Pronunciation.jung_of c) ++ jong_roman (Rattle.hangul.specs.Pronunciation.jong_of c)))
+
+pub consonant_roman-ok : (o : Option ℕ) (c : ℕ) → scalar_b c ≡ true → oks (consonant_roman o c) ≡ true
+consonant_roman-ok None c h = grind_qf h
+consonant_roman-ok (Some l) c h = cho_roman-ok l
+
+pub char_roman-ok : (prev c : ℕ) → scalar_b c ≡ true → oks (char_roman prev c) ≡ true
+char_roman-ok prev c h =
+  grind_qf (syllable_roman-ok prev c, vowel_roman-ok (c - 12623), consonant_roman-ok (index_of c cho_table) c h)
+
+pub roman_list-ok : (prev : ℕ) (xs : List ℕ) → oks xs ≡ true → oks (roman_list prev xs) ≡ true
+roman_list-ok prev [] h = refl
+roman_list-ok prev (c ∷ r) h =
+  oks-app-in (char_roman prev c) (roman_list c r) (char_roman-ok prev c (grind_qf h)) (roman_list-ok c r (grind_qf h))
+
+pub opt_roman-ok : (o : Option (List ℕ)) → opt_oks o ≡ true → opt_oks (opt_roman o) ≡ true
+opt_roman-ok None h = refl
+opt_roman-ok (Some said) h = roman_list-ok 0 said h
+
+pub romanize-ok : (xs : List ℕ) → oks xs ≡ true → opt_oks (romanize xs) ≡ true
+romanize-ok xs h = opt_roman-ok (standardize xs false) (standardize-ok xs false h)
+
+-- ── Number ────────────────────────────────────────────────────────────
+
+pub okss-app : (a b : List (List ℕ)) → okss (a ++ b) ≡ (okss a && okss b)
+okss-app [] b = refl
+okss-app (x ∷ r) b = grind_qf (okss-app r b)
+
+pub numbers-ok : okss numbers ≡ true
+numbers-ok = refl
+pub decimals-ok : okss decimals ≡ true
+decimals-ok = refl
+pub cardinals-ok : okss cardinals ≡ true
+cardinals-ok = refl
+pub units-ok : okss units ≡ true
+units-ok = refl
+pub tens-ok : okss tens ≡ true
+tens-ok = refl
+pub susa_ones-ok : okss susa_ones ≡ true
+susa_ones-ok = refl
+pub classifiers-ok : okss classifiers ≡ true
+classifiers-ok = refl
+pub seosusa_ones-ok : okss seosusa_ones ≡ true
+seosusa_ones-ok = refl
+pub days_ones-ok : okss days_ones ≡ true
+days_ones-ok = refl
+pub days_tens-ok : okss days_tens ≡ true
+days_tens-ok = refl
+pub days_tens_only-ok : okss days_tens_only ≡ true
+days_tens_only-ok = refl
+
+pub unit-ok : (k : ℕ) → oks (unit_word k) ≡ true
+unit-ok k = getl-ok units k units-ok
+
+pub digit_word-ok : (d place : ℕ) → oks (digit_word d place) ≡ true
+digit_word-ok d place =
+  grind_qf (getl-ok numbers d numbers-ok, getl-ok cardinals place cardinals-ok,
+    oks-app (get_or numbers d []) (get_or cardinals place []), oks-app [] (get_or cardinals place []))
+
+pub group_words-ok : (v : ℕ) → oks (group_words v) ≡ true
+group_words-ok v =
+  oks-app-in (digit_word (v / 1000) 3) (digit_word (v / 100 % 10) 2 ++ (digit_word (v / 10 % 10) 1 ++ digit_word (v % 10) 0))
+    (digit_word-ok (v / 1000) 3)
+    (oks-app-in (digit_word (v / 100 % 10) 2) (digit_word (v / 10 % 10) 1 ++ digit_word (v % 10) 0) (digit_word-ok (v / 100 % 10) 2)
+      (oks-app-in (digit_word (v / 10 % 10) 1) (digit_word (v % 10) 0) (digit_word-ok (v / 10 % 10) 1) (digit_word-ok (v % 10) 0)))
+
+pub ascii_group-ok : (v : ℕ) → v < 50000 → oks (ascii_group v) ≡ true
+ascii_group-ok v h = grind_qf h
+
+pub piece-ok : (mixed : Bool) (g place : ℕ) → g < 50000 → okss (piece mixed g place) ≡ true
+piece-ok mixed g place h =
+  grind_qf (oks-app (ascii_group g) (unit_word place), oks-app (group_words g) (unit_word place), ascii_group-ok g h,
+    group_words-ok g, unit-ok place)
+
+pub pieces-ok : (mixed : Bool) (n : ℕ) → n < 500000000000000000000 → okss (pieces mixed n) ≡ true
+pieces-ok mixed n h =
+  let a = piece-ok mixed (n / 10000000000000000) 4 (grind_qf h) in
+  let b = piece-ok mixed (n / 1000000000000 % 10000) 3 (grind_qf h) in
+  let c = piece-ok mixed (n / 100000000 % 10000) 2 (grind_qf h) in
+  let d = piece-ok mixed (n / 10000 % 10000) 1 (grind_qf h) in
+  let e = piece-ok mixed (n % 10000) 0 (grind_qf h) in
+  grind_qf (a, b, c, d, e, okss-app (piece mixed (n / 10000000000000000) 4) (piece mixed (n / 1000000000000 % 10000) 3 ++ (piece mixed (n / 100000000 % 10000) 2 ++ (piece mixed (n / 10000 % 10000) 1 ++ piece mixed (n % 10000) 0))),
+    okss-app (piece mixed (n / 1000000000000 % 10000) 3) (piece mixed (n / 100000000 % 10000) 2 ++ (piece mixed (n / 10000 % 10000) 1 ++ piece mixed (n % 10000) 0)),
+    okss-app (piece mixed (n / 100000000 % 10000) 2) (piece mixed (n / 10000 % 10000) 1 ++ piece mixed (n % 10000) 0),
+    okss-app (piece mixed (n / 10000 % 10000) 1) (piece mixed (n % 10000) 0))
+
+pub njoin-ok : (sep : List ℕ) (xs : List (List ℕ)) → oks sep ≡ true → okss xs ≡ true → oks (njoin sep xs) ≡ true
+njoin-ok sep [] hs h = refl
+njoin-ok sep (x ∷ []) hs h = grind_qf h
+njoin-ok sep (x ∷ (y ∷ r)) hs h =
+  oks-app-in x (sep ++ njoin sep (y ∷ r)) (grind_qf h) (oks-app-in sep (njoin sep (y ∷ r)) hs (njoin-ok sep (y ∷ r) hs (grind_qf h)))
+
+pub sp-ok : (s : Bool) → oks (cond s [ 32 ] []) ≡ true
+sp-ok true = refl
+sp-ok false = refl
+
+pub groups-ok : (n : ℕ) (spacing mixed : Bool) → n < 500000000000000000000 → oks (groups_text n spacing mixed) ≡ true
+groups-ok n spacing mixed h =
+  njoin-ok (cond spacing [ 32 ] []) (pieces mixed n) (sp-ok spacing) (pieces-ok mixed n h)
+
+pub number-ok : (n : ℕ) (s : Bool) → n < 500000000000000000000 → oks (hangul_number n s) ≡ true
+number-ok n s h = grind_qf (groups-ok n s false h)
+
+pub mixed-ok : (n : ℕ) (s : Bool) → n < 500000000000000000000 → oks (hangul_mixed n s) ≡ true
+mixed-ok n s h = grind_qf (groups-ok n s true h)
+
+pub days-ok : (n : ℕ) → oks (days_word n) ≡ true
+days-ok n =
+  grind_qf (getl-ok days_tens_only (n / 10) days_tens_only-ok, getl-ok days_tens (n / 10) days_tens-ok,
+    getl-ok days_ones (n % 10) days_ones-ok, oks-app (get_or days_tens (n / 10) []) (get_or days_ones (n % 10) []))
+
+pub susa-ok : (n : ℕ) (b : Bool) → oks (susa_word n b) ≡ true
+susa-ok n false =
+  grind_qf (getl-ok tens (n / 10) tens-ok, getl-ok susa_ones (n % 10) susa_ones-ok,
+    oks-app (get_or tens (n / 10) []) (get_or susa_ones (n % 10) []))
+susa-ok n true =
+  grind_qf (getl-ok tens (n / 10) tens-ok, getl-ok susa_ones (n % 10) susa_ones-ok, getl-ok classifiers (n % 10) classifiers-ok,
+    oks-app (get_or tens (n / 10) []) (get_or susa_ones (n % 10) []),
+    oks-app (get_or tens (n / 10) []) (get_or classifiers (n % 10) []))
+
+pub ordinal-ok : (n : ℕ) → oks (ordinal n) ≡ true
+ordinal-ok n =
+  grind_qf (getl-ok tens (n / 10) tens-ok, getl-ok seosusa_ones (n % 10) seosusa_ones-ok,
+    oks-app (get_or tens (n / 10) []) (get_or seosusa_ones (n % 10) []))
+
+pub seosusa-ok : (n : ℕ) → n < 500000000000000000000 → oks (seosusa_word n) ≡ true
+seosusa-ok n h =
+  grind_qf (ordinal-ok n, number-ok n false h, oks-app (ordinal n) [ 51704 ], oks-app (hangul_number n false) [ 51704 ])
+
+pub amount_step-ok : (pr fi : Bool) (d place : ℕ) → oks (amount_step pr fi d place) ≡ true
+amount_step-ok pr fi d place =
+  let a = getl-ok numbers d numbers-ok in
+  let u = unit-ok (place / 4) in
+  let c = getl-ok cardinals (place % 4) cardinals-ok in
+  grind_qf (a, u, c, oks-app (get_or numbers d []) (unit_word (place / 4) ++ get_or cardinals (place % 4) []),
+    oks-app [] (unit_word (place / 4) ++ get_or cardinals (place % 4) []),
+    oks-app (unit_word (place / 4)) (get_or cardinals (place % 4) []), oks-app [] (get_or cardinals (place % 4) []),
+    oks-app (unit_word (place / 4)) [], oks-app [] [], oks-app (get_or numbers d []) ([] ++ get_or cardinals (place % 4) []),
+    oks-app (get_or numbers d []) (unit_word (place / 4) ++ []), oks-app (get_or numbers d []) ([] ++ []),
+    oks-app [] (unit_word (place / 4) ++ []), oks-app [] ([] ++ get_or cardinals (place % 4) []), oks-app [] ([] ++ []))
+
+pub amount_front-ok : (pr fi : Bool) (ds : List ℕ) → oks (amount_front pr fi ds) ≡ true
+amount_front-ok pr fi [] = refl
+amount_front-ok pr fi (d ∷ r) =
+  let p2 = (say fi d (suc (length r)) || pr) && not (eqb (suc (length r) % 4) 0) in
+  oks-app-in (amount_step pr fi d (suc (length r))) (amount_front p2 false r) (amount_step-ok pr fi d (suc (length r)))
+    (amount_front-ok p2 false r)
+
+pub amount_int-ok : (ds : List ℕ) → oks (amount_int ds) ≡ true
+amount_int-ok [] = refl
+amount_int-ok (d ∷ r) =
+  oks-app-in (amount_front true true (take (length r) (d ∷ r))) (get_or numbers (get_or (d ∷ r) (length r) 0) [])
+    (amount_front-ok true true (take (length r) (d ∷ r))) (getl-ok numbers (get_or (d ∷ r) (length r) 0) numbers-ok)
+
+pub dec_words-ok : (ds : List ℕ) → oks (dec_words ds) ≡ true
+dec_words-ok [] = refl
+dec_words-ok (d ∷ r) = oks-app-in (get_or decimals d []) (dec_words r) (getl-ok decimals d decimals-ok) (dec_words-ok r)
+
+pub amount_text-ok : (t : List ℕ) → oks (amount_text t) ≡ true
+amount_text-ok t =
+  let i = amount_int-ok (int_digits t) in
+  let w = dec_words-ok (strip_trailing (dec_raw t)) in
+  let y : oks [ 50689 ] ≡ true = refl in
+  let j : oks [ 51216 ] ≡ true = refl in
+  grind_qf (i, w, y, j, oks-app [ 51216 ] (dec_words (strip_trailing (dec_raw t))),
+    oks-app [ 50689 ] [], oks-app [ 50689 ] ([ 51216 ] ++ dec_words (strip_trailing (dec_raw t))),
+    oks-app (amount_int (int_digits t)) [], oks-app (amount_int (int_digits t)) ([ 51216 ] ++ dec_words (strip_trailing (dec_raw t))))
+
+pub amount-ok : (t : List ℕ) → opt_oks (amount_words t) ≡ true
+amount-ok t = grind_qf (amount_text-ok t)
+
+-- ── 한 줄 (Line) ──────────────────────────────────────────────────────
+
+pub bool_text-ok : (b : Bool) → oks (bool_text b) ≡ true
+bool_text-ok true = refl
+bool_text-ok false = refl
+
+pub opt_text-ok : (o : Option (List ℕ)) → opt_oks o ≡ true → oks (opt_text o) ≡ true
+opt_text-ok None h = refl
+opt_text-ok (Some w) h = h
+
+pub tab_after-ok : (acc : List ℕ) (fs : List (List ℕ)) → oks acc ≡ true → okss fs ≡ true → oks (tab_after acc fs) ≡ true
+tab_after-ok acc [] h hf = h
+tab_after-ok acc (f ∷ fs) h hf =
+  tab_after-ok (acc ++ (9 ∷ f)) fs (oks-app-in acc (9 ∷ f) h (grind_qf hf)) (grind_qf hf)
+
+pub tab_join-ok : (fs : List (List ℕ)) → okss fs ≡ true → oks (tab_join fs) ≡ true
+tab_join-ok [] h = refl
+tab_join-ok (f ∷ fs) h = tab_after-ok f fs (grind_qf h) (grind_qf h)
+
+pub josa_fields-ok : (cps : List ℕ) → oks cps ≡ true → okss (josa_fields cps) ≡ true
+josa_fields-ok cps h =
+  grind_qf (josa-ok cps 0 h, josa-ok cps 1 h, josa-ok cps 2 h, josa-ok cps 3 h, josa-ok cps 4 h, josa-ok cps 5 h,
+    josa-ok cps 6 h, josa-ok cps 7 h, josa-ok cps 8 h, josa-ok cps 9 h, josa-ok cps 10 h, josa-ok cps 11 h,
+    josa-ok cps 12 h, josa-ok cps 13 h,
+    form-ok 0 (pick_index cps 0), form-ok 1 (pick_index cps 1), form-ok 2 (pick_index cps 2), form-ok 3 (pick_index cps 3),
+    form-ok 4 (pick_index cps 4), form-ok 5 (pick_index cps 5), form-ok 6 (pick_index cps 6), form-ok 7 (pick_index cps 7),
+    form-ok 8 (pick_index cps 8), form-ok 9 (pick_index cps 9), form-ok 10 (pick_index cps 10),
+    form-ok 11 (pick_index cps 11), form-ok 12 (pick_index cps 12), form-ok 13 (pick_index cps 13))
+
+pub text_fields-ok : (cps : List ℕ) → oks cps ≡ true → okss (text_fields cps) ≡ true
+text_fields-ok cps h =
+  let d = disassemble-ok cps h in
+  grind_qf (josa_fields-ok cps h, d, choseongs-ok cps h, bool_text-ok (has_batchim (last_of cps) Any),
+      bool_text-ok (has_batchim (last_of cps) Single), bool_text-ok (has_batchim (last_of cps) Double),
+      opt_text-ok (assemble cps) (assemble-ok cps h), remove-ok cps h, jungseongs-ok cps h, jongseongs-ok cps h,
+      keys-ok (disassemble cps) d, letters-ok cps h, opt_text-ok (qwerty_to_hangul cps) (qwerty-ok cps h),
+      opt_text-ok (standardize cps true) (standardize-ok cps true h),
+      opt_text-ok (standardize cps false) (standardize-ok cps false h),
+      opt_text-ok (romanize cps) (romanize-ok cps h),
+    okss-app
+      [ disassemble cps, choseongs cps,
+        bool_text (has_batchim (last_of cps) Any), bool_text (has_batchim (last_of cps) Single),
+        bool_text (has_batchim (last_of cps) Double),
+        opt_text (assemble cps), remove_last_character cps, jungseongs cps, jongseongs cps,
+        keys (disassemble cps), letters cps, opt_text (qwerty_to_hangul cps),
+        opt_text (standardize cps true), opt_text (standardize cps false), opt_text (romanize cps) ]
+      (josa_fields cps))
+
+pub text_line-ok : (cps : List ℕ) → oks cps ≡ true → oks (text_line cps) ≡ true
+text_line-ok cps h = tab_join-ok (text_fields cps) (text_fields-ok cps h)
+
+abbrev pub opt_le : Option ℕ → Bool
+opt_le None = true
+opt_le (Some n) = leb n max_u64
+
+pub number_fields-ok : (o : Option ℕ) (cps : List ℕ) → opt_le o ≡ true → okss (number_fields o cps) ≡ true
+number_fields-ok None cps h = grind_qf (opt_text-ok (amount_words cps) (amount-ok cps))
+number_fields-ok (Some n) cps h =
+  let b : n < 500000000000000000000 = grind_qf h in
+  grind_qf (number-ok n false b, number-ok n true b, mixed-ok n false b, mixed-ok n true b, seosusa-ok n b, days-ok n,
+    susa-ok n false, susa-ok n true, opt_text-ok (amount_words cps) (amount-ok cps))
+
+pub number_line-ok : (o : Option ℕ) (cps : List ℕ) → opt_le o ≡ true → oks (number_line o cps) ≡ true
+number_line-ok o cps h = tab_join-ok (number_fields o cps) (number_fields-ok o cps h)
+
+-- ── 입력 줄에서 출력 줄로 ────────────────────────────────────────────
+
+pub numeral-case : (l : List ℕ) (b : Bool)
+    → (not (eqb (length l) 0) && (digits_b l && leb (value_after 0 l) max_u64)) ≡ b → opt_le (numeral l) ≡ true
+numeral-case l true e = grind_qf e
+numeral-case l false e = grind_qf e
+
+pub numeral-le : (l : List ℕ) → opt_le (numeral l) ≡ true
+numeral-le l = numeral-case l _ refl
+
+pub dec-le : (l : List ℕ) → opt_le (dec_u64 l) ≡ true
+dec-le [] = refl
+dec-le (b ∷ r) = grind_qf (numeral-le r, numeral-le (b ∷ r))
+
+pub scalars-oks : (xs : List ℕ) → AreScalars xs → oks xs ≡ true
+scalars-oks [] h = refl
+scalars-oks (c ∷ r) h = grind_qf (scalar-in c h.0, scalars-oks r h.1)
+
+pub oks-scalars : (xs : List ℕ) → oks xs ≡ true → AreScalars xs
+oks-scalars [] h = tt
+oks-scalars (c ∷ r) h = (scalar-out c (grind_qf h), oks-scalars r (grind_qf h))
+
+pub decoded-oks : (l : List ℕ) → is_utf8 l ≡ true → oks (characters_of l) ≡ true
+decoded-oks l h = scalars-oks (characters_of l) (has_its_characters l (test_out l h)).0
+
+pub out-oks : (m : Bool) (l : List ℕ) → is_utf8 l ≡ true → oks (out_cps m l) ≡ true
+out-oks false l h = text_line-ok (characters_of l) (decoded-oks l h)
+out-oks true l h = number_line-ok (dec_u64 l) (characters_of l) (dec-le l)
+
+pub enc-oks : (xs : List ℕ) → oks xs ≡ true → enc_cps xs ≡ encode_all xs
+enc-oks [] h = refl
+enc-oks (c ∷ r) h =
+  let e = enc-scalar c (scalar-out c (grind_qf h)) in
+  ap (λ t. t ++ enc_cps r) e ∙ ap (λ t. encode c ++ t) (enc-oks r (grind_qf h))
+
+-- ═══ 정리: UTF-8 줄 하나의 출력 코드포인트는 모두 스칼라이고, U+FFFD 갈래는 쓰이지 않는다 ═══
+pub line-scalars : (m : Bool) (l : List ℕ) → is_utf8 l ≡ true → AreScalars (out_cps m l)
+line-scalars m l h = oks-scalars (out_cps m l) (out-oks m l h)
+
+pub no-replacement : (m : Bool) (l : List ℕ) → is_utf8 l ≡ true → enc_cps (out_cps m l) ≡ encode_all (out_cps m l)
+no-replacement m l h = enc-oks (out_cps m l) (out-oks m l h)
+
+-- 출력 한 줄은 코드포인트를 그대로 UTF-8 로 적은 것과 줄바꿈
+pub render-plain : (m : Bool) (l : List ℕ) → is_utf8 l ≡ true → render_line m l ≡ encode_all (out_cps m l) ++ [ 10 ]
+render-plain m l h = ap (λ t. t ++ [ 10 ]) (no-replacement m l h)

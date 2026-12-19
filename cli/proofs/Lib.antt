@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Facts
 pub mod Io
+pub mod Scalars
 
 -- 대조용 CLI. line.rt 의 두 계약과 run.rt 의 남은 goal 에 답한다. 명세 쪽 사실은 Facts, 루프 불변식은 Invariants.
 from Rattle.core.specs.Lemmas.Auto use with_elements
