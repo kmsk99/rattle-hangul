@@ -1,0 +1,46 @@
+-- main 의 시스템 호출 정리(specs/Io.antt)를 위한 사실들.
+from RattleGenerated.Prelude use ThisTarget
+mod Io ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.hangul_cli.specs.Io use SawEnd, number_arg, number_mode
+from Rattle.std.specs.System.Io use Exchange, WritesOn, no_write_yet, one_more_write, bytes_in, decode
+from Rattle.std.specs.System.Env use Takes
+from Rattle.std.specs.Lemmas.Io use write_adds_no_input, append_nothing
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result, Option, Some, None, Bool, false
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub as_error : ℕ → Result ℕ io-Errno
+as_error error = Err (record { field-0 = error })
+
+-- read 가 Ok n 을 돌려주었으면 그 호출의 결과는 pos n 이다.
+pub ok_count : (r : ℤ) (res : Result ℕ io-Errno) (n : ℕ)
+    → res ≡ decode Ok as_error r → res ≡ Ok n → r ≡ pos n
+ok_count (pos m) _ _ d o = cc
+ok_count (negsuc m) _ _ d o = absurd cc
+
+-- 입력의 끝을 본 뒤 표준 출력에 쓰는 호출은 그 사실을 바꾸지 않는다.
+pub saw_more : {bytes : List ℕ} {before after : List Exchange} {left : List ℕ}
+    → SawEnd before → WritesOn 1 bytes before after left → SawEnd after
+saw_more seen no_write_yet = seen
+saw_more seen (one_more_write middle after left earlier it) =
+    let (e, l, last, is, r, z, same) = saw_more seen earlier in
+    (e, l ++ [ it.call ], last,
+      sym (append_assoc (e ++ [ last ]) l [ it.call ]) ∙ ap (◌++ [ it.call ]) is ∙ it.is_next,
+      r, z,
+      write_adds_no_input it 0 ∙ append_nothing (bytes_in 0 middle) ∙ same)
+
+-- 경로 다음 인자 a 가 있으면 모드는 number_arg a 다.
+pub mode_some : (given first mid rest : List (List ℕ)) (p : Option (List ℕ)) (a : List ℕ)
+    → first ≡ given → Takes first p mid → Takes mid (Some a) rest → number_mode given ≡ number_arg a
+mode_some given first mid rest (Some f) a g t1 t2 = ap number_mode (sym g ∙ t1 ∙ ap (f ∷◌) t2)
+mode_some given first mid rest None a g t1 t2 = absurd cc
+
+-- 없으면 false 다.
+pub mode_none : (given first mid rest : List (List ℕ)) (p : Option (List ℕ))
+    → first ≡ given → Takes first p mid → Takes mid None rest → number_mode given ≡ false
+mode_none given first mid rest (Some f) g t1 t2 = ap number_mode (sym g ∙ t1 ∙ ap (f ∷◌) t2.0)
+mode_none given first mid rest None g t1 t2 = ap number_mode (sym g ∙ t1.0)

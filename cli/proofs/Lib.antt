@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Facts
+pub mod Io
 
 -- 대조용 CLI. line.rt 의 두 계약과 run.rt 의 남은 goal 에 답한다. 명세 쪽 사실은 Facts, 루프 불변식은 Invariants.
 from Rattle.core.specs.Lemmas.Auto use with_elements
@@ -29,6 +30,19 @@ from native.List use length-drop, length-append, drop-drop, drop-length
 from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
 from std.Logic use inl, inr
 from RattleGenerated.Prelude use List, [], drop, take, length, true, false, Bool, Some, None, ◌++◌, ◌+◌, ◌∷◌, ◌≤◌, ◌<◌, ℕ
+
+from Rattle.hangul_cli.crate.needs use
+    read_all-read-count-always-goal, read_all-returns-then-count-eq0-goal, read_all-loop-count-preserved-goal,
+    main-write_all-always-goal, main-returns-goal
+from Rattle.hangul_cli.crate.proofs.Io use ok_count, saw_more, mode_some, mode_none
+from Rattle.hangul_cli.specs.Io use number_mode
+from Rattle.std.specs.Lemmas.Io use read_transfers, writes_transfer, is_a_read, count_is
+from Rattle.std.specs.System.Io use Transfers, bytes_in, bytes_read
+from Rattle.std.specs.Lemmas.Claims use only_own
+from native.List use get_or
+from RattleIntegers.Integer use pos
+from Rattle.std.specs.System.Env use arguments
+from RattleStatements.Proofs.OwnCalls use own_steps
 
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
 pub ruleset line_rules = (with_elements, append-nil, append_assoc)
@@ -71,7 +85,7 @@ run-decode_line-returns-in-Err-2 known =
   let inv = known.loop-i.invariant in
   let i = known.loop-i.i in
   let l = known.args.line.now in
-  let pk : known.checked_subslice.result.now ≡ drop i l = known.checked_subslice.ensures.picks in
+  let pk : known.index.result.now ≡ drop i l = known.index.ensures.value in
   let d = rw known.in-Err-decode.is at known.decode.ensures.value in
   let hn : HasNo IsFirst (drop i l) = subst (HasNo IsFirst) pk d.0 in
   let z = utf8_ended (drop i l) hn inv.2 in
@@ -86,7 +100,7 @@ run-decode_line-loop-i-preserved known =
   let c = known.in-Ok-decode.field-0 in
   let cps = known.loop-i.cps in
   let k = length (encode c) in
-  let pk : known.checked_subslice.result.now ≡ drop i l = known.checked_subslice.ensures.picks in
+  let pk : known.index.result.now ≡ drop i l = known.index.ensures.value in
   let d0 = rw known.in-Ok-decode.is at known.decode.ensures.value in
   let f1 : IsFirst (drop i l) c (drop k (drop i l)) = subst (λ t. IsFirst t c (drop k t)) pk d0 in
   let f2 : IsFirst (drop i l) c (drop (i + k) l) = subst (λ t. IsFirst (drop i l) c t) (drop-drop k i l) f1 in
@@ -139,12 +153,12 @@ run-run-returns-then-not-emit known =
   let l = known.args.input.now in
   let i = known.loop-i.i in
   let s = known.loop-i.start in
-  let W = known.checked_subslice-whole.result.now in
+  let W = known.index-whole.result.now in
   let L = known.after-if-k-gt0.line.now in
   let kw : known.len-k.result ≡ length W = known.len-k.ensures.value in
-  let wN : W ≡ drop s (take i l) = known.checked_subslice-whole.ensures.picks in
+  let wN : W ≡ drop s (take i l) = known.index-whole.ensures.value in
   let lw : L ≡ chomp W = elim known.after-if-k-gt0.branch [
-      | inl way ↦ ap (λ t. t.now) way.line-is ∙ way.checked_subslice-line.ensures.picks
+      | inl way ↦ ap (λ t. t.now) way.line-is ∙ way.index-line.ensures.value
           ∙ chomp-cr W known.len-k.result way.element-whole.value kw way.if-k-gt0.is way.element-whole.is way.if-whole-eq13.is
       | inr way ↦ ap (λ t. t.now) way.line-is ∙ elim way.not-then-k-gt0.branch [
           | inl w2 ↦ chomp-short W known.len-k.result kw w2.if-k-gt0.is
@@ -173,12 +187,12 @@ run-run-loop-i-preserved known =
   let hi : i < length l = omega only (known.loop-i-test.is, inv.6) in
   elim known.if-input-eq10.branch [
   | inl way ↦
-      let W = way.checked_subslice-whole.result.now in
+      let W = way.index-whole.result.now in
       let L = way.after-if-k-gt0.line.now in
       let kw : way.len-k.result ≡ length W = way.len-k.ensures.value in
-      let wN : W ≡ drop s (take i l) = way.checked_subslice-whole.ensures.picks in
+      let wN : W ≡ drop s (take i l) = way.index-whole.ensures.value in
       let lw : L ≡ chomp W = elim way.after-if-k-gt0.branch [
-          | inl w1 ↦ ap (λ t. t.now) w1.line-is ∙ w1.checked_subslice-line.ensures.picks
+          | inl w1 ↦ ap (λ t. t.now) w1.line-is ∙ w1.index-line.ensures.value
               ∙ chomp-cr W way.len-k.result w1.element-whole.value kw w1.if-k-gt0.is w1.element-whole.is w1.if-whole-eq13.is
           | inr w1 ↦ ap (λ t. t.now) w1.line-is ∙ elim w1.not-then-k-gt0.branch [
               | inl w2 ↦ chomp-short W way.len-k.result kw w2.if-k-gt0.is
@@ -191,12 +205,12 @@ run-run-loop-i-preserved known =
       let ho = em.1 way.if-not-emit.is in
       let sn = step-nl (split_lines l) done l L s i x inv.1 dn way.if-input-eq10.is le hi in
       let c1 : split_lines l ≡ (done ++ [ L ]) ++ lines_from (drop known.if-input-eq10.start (take known.i.result l)) (drop known.i.result l) =
-        sn ∙ ap (λ a. (done ++ [ L ]) ++ lines_from (drop a (take (i + 1) l)) (drop (i + 1) l)) (sym way.start-is)
+        sn ∙ ap (λ a. (done ++ [ L ]) ++ lines_from (drop a (take (i + 1) l)) (drop (i + 1) l)) (sym (way.start-is ∙ way.start.is))
         ∙ ap (λ j. (done ++ [ L ]) ++ lines_from (drop known.if-input-eq10.start (take j l)) (drop j l)) (sym known.i.is) in
       let c3 : known.if-input-eq10.out ≡ render_all m (done ++ [ L ]) =
         way.out-is ∙ ho ∙ ap (λ o. o ++ render_line m L) inv.3 ∙ sym (snoc-render m done L) in
       (done ++ [ L ], c1, snoc-utf8 done L inv.2 hu, c3,
-        omega only (way.start-is, known.i.is), omega only (known.i.is, known.loop-i-test.is), inv.6)
+        omega only (way.start-is, way.start.is, known.i.is), omega only (known.i.is, known.loop-i-test.is), inv.6)
   | inr way ↦
       let tn = take_next l i known.element-input.is in
       let so = step-other (split_lines l) done l s i x inv.1 dn way.if-input-eq10.is tn inv.4 hi in
@@ -219,8 +233,8 @@ run-run-returns-then-not-emit-2 known =
   let h : split_lines l ≡ inv.0 ++ lines_from (drop s (take n l)) (drop n l) =
     inv.1 ∙ ap (λ j. inv.0 ++ lines_from (drop s (take j l)) (drop j l)) es in
   let se = end-some (split_lines l) inv.0 l s n h inv.6 known.if-start-n.is in
-  let C = known.checked_subslice.result.now in
-  let cN : C ≡ drop s (take n l) = known.checked_subslice.ensures.picks in
+  let C = known.index.result.now in
+  let cN : C ≡ drop s (take n l) = known.index.ensures.value in
   let hu : is_utf8 (drop s (take n l)) ≡ false =
     ap is_utf8 (sym cN) ∙ sym known.emit-then-start-n.ensures.value.0 ∙ known.if-not-emit-then-start-n.is in
   let se2 : split_lines l ≡ (inv.0 ++ [ drop s (take n l) ]) ++ [] = se ∙ sym (append-nil (inv.0 ++ [ drop s (take n l) ])) in
@@ -241,7 +255,7 @@ run-run-returns known =
   elim known.if-start-n.branch [
   | inl way ↦
       let se = end-some (split_lines l) inv.0 l s n h inv.6 way.if-start-n.is in
-      let cN : way.checked_subslice.result.now ≡ drop s (take n l) = way.checked_subslice.ensures.picks in
+      let cN : way.index.result.now ≡ drop s (take n l) = way.index.ensures.value in
       let em = way.emit-then-start-n.ensures.value in
       let hu : is_utf8 (drop s (take n l)) ≡ true = ap is_utf8 (sym cN) ∙ sym em.0 ∙ way.if-not-emit-then-start-n.is in
       let ho : known.if-start-n.out ≡ known.loop-i.out ++ render_line m (drop s (take n l)) =
@@ -251,3 +265,66 @@ run-run-returns known =
       let sd = end-none (split_lines l) inv.0 l s n h inv.6 way.if-start-n.is in
       fin-done m l inv.0 known.if-start-n.out sd inv.2 (way.out-is ∙ inv.3)
   ]
+
+-- main.rt: 표준 입력을 끝까지 읽고(read_all) 결과를 표준 출력에 쓴다(main).
+pub read_all-read-count-always {𝓁} : read_all-read-count-always-goal {𝓁}
+read_all-read-count-always known = own_steps λ _ it.
+    (known.loop-count.input ++ bytes_read it.call, [], read_transfers known.loop-count.invariant.0 it)
+
+pub read_all-returns-then-count-eq0 {𝓁} : read_all-returns-then-count-eq0-goal {𝓁}
+read_all-returns-then-count-eq0 known =
+    let (it, starts, is) = known.read-count.ensures.io in
+    let z = ok_count it.call.result known.read-count.result known.in_ok-count.field-0 is known.in_ok-count.is
+      ∙ ap pos known.if-count-eq0.is in
+    let none : bytes_read it.call ≡ [] = ap (λ k. take k (get_or it.call.received 0 [])) (count_is it.call 0 z) in
+    let t = read_transfers known.loop-count.invariant.0 it in
+    record {
+      plain = tt;
+      io = (subst (λ v. Transfers 0 1 known.read-count.io v []) (ap (known.loop-count.input ++◌) none ∙ append-nil known.loop-count.input ∙ sym known.end-input) t,
+        (known.loop-count.io, [], it.call, append-nil (known.loop-count.io ++ [ it.call ]) ∙ it.is_next, is_a_read it, z, ap (bytes_in 0) (sym it.is_next)));
+    }
+
+pub read_all-loop-count-preserved {𝓁} : read_all-loop-count-preserved-goal {𝓁}
+read_all-loop-count-preserved known =
+    let (it, starts, is) = known.read-count.ensures.io in
+    let f = known.in_ok-count.field-0 in
+    let r = ok_count it.call.result known.read-count.result f is known.in_ok-count.is in
+    let app = known.extend_from_slice.ensures.value in
+    let cl = equal_clones _ _ app.1 in
+    let got : bytes_read it.call ≡ known.split_at.result.0.now =
+      sym starts ∙ ap (λ n. take n known.borrow-read.new) (count_is it.call f r) ∙ sym known.split_at.ensures.front in
+    (subst (λ v. Transfers 0 1 known.read-count.io v []) (ap (known.loop-count.input ++◌) (got ∙ sym cl) ∙ sym app.2)
+        (read_transfers known.loop-count.invariant.0 it),
+      known.ranges-returned-buffer.buffer-length)
+
+pub main-write_all-always {𝓁} : main-write_all-always-goal {𝓁}
+main-write_all-always known = own_steps λ _ it.
+    let done = rw known.in-Ok.is at known.read_all.ensures.io in
+    let (sent, _, so_far) = writes_transfer done.0 it.1 in
+    (known.borrow-read_all.new, sent, so_far)
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends =
+    let args-are = known.args-arguments.ensures.value in
+    let path-took = known.next_bytes-_path.ensures.value in
+    let mode : known.match-next_bytes.number ≡ number_mode (arguments known.this-call.ends) =
+      elim known.match-next_bytes.branch [
+        | inl way ↦ way.number-is ∙ way.is_number-number.ensures.value
+            ∙ sym (mode_some _ _ _ _ _ _ args-are path-took (rw way.in-Some.is at known.next_bytes.ensures.value))
+        | inr way ↦ way.number-is
+            ∙ sym (mode_none _ _ _ _ _ args-are path-took (rw way.in-None.is at known.next_bytes.ensures.value))
+      ] in
+    let done = rw known.in-Ok.is at known.read_all.ensures.io in
+    rw (only_own ends) (elim known.match-write_all.branch [
+      | inl way ↦
+          let wrote = rw way.in-Ok-write_all.is at known.write_all.ensures.io in
+          let (sent, is_all, so_far) = writes_transfer done.0 wrote in
+          record {
+            plain = tt;
+            io = λ _. (known.borrow-read_all.new, known.deref-2.result.now,
+              subst (Transfers 0 1 known.write_all.io known.borrow-read_all.new) (sym (append-nil sent) ∙ is_all) so_far,
+              grind,
+              saw_more done.1 wrote);
+          }
+      | inr way ↦ record { plain = tt; io = λ zero. absurd (omega only (way.value-is, zero)) }
+    ])

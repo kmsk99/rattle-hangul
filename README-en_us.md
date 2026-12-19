@@ -61,6 +61,7 @@ The same build checks theorems that relate the specs to each other ([`Roundtrip.
 - **Number reading is injective**: with the spacing flag fixed, `number_to_hangul` reads different numbers below 10^20 (all of `u64`) as different text. The proof builds a function that reads the text back into the number. The same method proves `number_to_hangul_mixed` (the 1,234만 5,678 form with Arabic digits) injective as well ([`NumberMixed.antt`](hangul/proofs/NumberMixed.antt)).
 - **Amount reading**: for positive integers below 10^20, `amount_to_hangul` equals `number_to_hangul` with a leading '일' added (1000 → 일천). The exception is a bug in es-hangul's amountToHangul, copied here: when a group other than the first is of the form 1000, 1100, 1010, 10 …, it drops that group's 만/억/조 (110000000 → 일억천). The theorem excludes exactly that case, and outside it amount reading is proved injective. Because of the bug it is not injective overall, and a proved example shows this (10000001101010 and 10011010100000 both read 일십조백십천십, [`NumberAmount.antt`](hangul/proofs/NumberAmount.antt)).
 - **Syllable indices**: a syllable built by `compose` from in-range initial, medial and final indices `decompose`s back to the same indices, so `compose` is injective.
+- **Comparison CLI**: a theorem about the executable's syscall log. `main` only ever reads stdin and writes stdout. If it exits 0, it read stdin to the end (a read that returned 0), and all the bytes it wrote to stdout are the spec output for all the bytes it read (each line's spec result, UTF-8 encoded). The mode is whether the first argument is exactly `number`. Rattle's Linux I/O model and the std and core contracts are trusted ([`cli/specs/Io.antt`](cli/specs/Io.antt)).
 
 The official rules of the National Institute of Korean Language are also written down, article by article, as a second spec ([`specs/Standard/`](hangul/specs/Standard/)). Theorems show where es-hangul's behaviour agrees with them; where it does not, [STANDARDS.md](STANDARDS.md) (Korean) lists the article and an example.
 
@@ -74,7 +75,7 @@ Not proved yet:
 
 - Amount reading for decimal parts and integer parts of 10^20 or more.
 - Round trips for text with standalone jamo. They do not hold: `ㅗㅏ` becomes `ㅘ`.
-- Syscall-level theorems about the executable. For the comparison CLI, the function that turns all of stdin's bytes into all of stdout's bytes (`cli/src/run.rt`) is proved equal to its spec. That covers line splitting, UTF-8 decoding and encoding, and number parsing. Reading the arguments, reading stdin to the end and writing the output are outside the proof.
+- What the comparison CLI writes when it exits 1 (a failed syscall or a line that is not UTF-8), and that the U+FFFD branch of its output is never used.
 - The pronunciation spec follows es-hangul's rule pipeline, so "behaves as specified" does not by itself mean "follows the official standard pronunciation rules". The proved agreement with the official rules, and the known differences, are in [STANDARDS.md](STANDARDS.md).
 
 See [SPEC.md](SPEC.md) (Korean) for the details.

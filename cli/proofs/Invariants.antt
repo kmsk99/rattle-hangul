@@ -7,6 +7,7 @@ use Rattle.hangul_cli.crate.given {𝓁} as given
 from RattleGenerated.Prelude use List, [], drop, take, length, true, ℕ, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from Rattle.core.specs.Text.Utf8 use AreScalars, IsUtf8, encode_all
 from Rattle.hangul_cli.specs.Run use enc_cps, lines_from, split_lines, all_utf8, render_all
+from Rattle.std.specs.System.Io use Transfers
 
 -- 지금까지 적은 것과 남은 코드포인트를 적은 것을 이으면 전체를 적은 것.
 abbrev pub run-push_cps : given.run-push_cps-given
@@ -39,4 +40,10 @@ run-run = record {
     × (now.i ≤ now.n)
     × (now.n ≡ length now.input.now);
   loop-i-measure = λ now. now.n - now.i;
+}
+
+-- 지금까지 읽은 것이 input 이고 쓴 것은 없으며, 표준 입출력 말고는 아무것도 하지 않았다.
+abbrev pub read_all : given.read_all-given
+read_all = record {
+  loop-count = λ now. Transfers 0 1 now.io.now now.input.old [] × (length now.buffer ≡ 4096);
 }

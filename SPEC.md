@@ -161,7 +161,7 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
   입력 한 줄의 코드포인트(숫자 모드는 10진 해석 결과 `Option u64` 도)에서 출력 한 줄의 코드포인트 열까지가 명세의 탭 이음(43필드·9필드,
   `<None>`·`<->` 표기 포함)과 같다. 명세에서 `dash_text` 를 바꾸거나 앞 두 필드 순서를 바꾸면 빌드가 거부한다.
 - **CLI 입력 전체 → 출력 전체 (`cli/src/run.rt`, 명세 `cli/specs/Run.antt`)**: `run number input ≡ run_out number input`.
-  표준 입력의 바이트 전체에서 표준 출력의 바이트 전체까지다(입출력 호출 자체는 아래 신뢰 목록).
+  표준 입력의 바이트 전체에서 표준 출력의 바이트 전체까지다(입출력 호출은 다음 항목).
   - 줄 나누기 `split_lines`: Rust `BufRead::lines` 와 같게 LF 로 나누고, LF 로 끝난 줄은 끝의 CR 하나를 뗀다.
     줄바꿈 없는 마지막 조각은 비어 있지 않을 때만 한 줄이다. 파이썬으로 `a`·CR·LF 의 길이 8 이하 모든 열 9,841개를
     Rust 규칙과 대조했다.
@@ -180,18 +180,31 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
   - U+FFFD 의 마지막 바이트를 바꾼 것;
   - 명세에서 '+' 를 받지 않게 한 것. 반례 `"+0"` 이 나왔다.
 
+- **CLI 실행 파일의 시스템 호출 기록 (`cli/src/main.rt`, 명세 `cli/specs/Io.antt`)**: `main` 의 계약은
+  `always io { Own Stdio io.log }`, `ensures io { result ≡ 0 → Done (number_mode this-call.inputs.arguments) (all_calls io.log) }` 이다.
+  - `Stdio calls`: 모든 호출이 fd 0 읽기 또는 fd 1 쓰기다(`Transfers 0 1`). 종료 코드와 상관없이 언제나 성립한다.
+  - `Done m calls`: 바이트 열 `input`·`out` 이 있어서, fd 0 에서 받은 바이트 전체가 `input`, fd 1 에 쓴 바이트 전체가 `out`
+    이고 `run_out m input ≡ Some out` 이다. 그리고 `SawEnd calls`: 0 을 돌려준 fd 0 `read` 가 기록에 있고,
+    fd 0 에서 받은 바이트는 모두 그 `read` 까지에서 왔다(입력의 끝까지 읽었다).
+  - 모드 `number_mode args`: 프로그램 경로 다음 첫 인자가 바이트로 정확히 `number` 이면 `true`, 없거나 다르면 `false`.
+  - 즉 0 으로 끝났으면 표준 출력 바이트 전체가 "표준 입력 바이트 전체에 대한 명세 출력"(`run_out`, 각 줄의 Line 명세를
+    UTF-8 로 적은 것)이다. 1 로 끝났을 때(시스템 호출 실패, UTF-8 이 아닌 줄)는 `Stdio` 밖에 주장하지 않는다.
+
+  빌드가 거부한 변형 셋:
+  - 출력 대신 입력을 쓴 것(`write_all(1, &input)`);
+  - 0 이 아니라 4096 보다 짧은 `read` 에서 멈춘 것(짧은 읽기에 입력을 잘라 먹는 버그);
+  - `number` 비교의 마지막 바이트를 바꾼 것.
+
   **남는 신뢰**는 다음과 같다.
-  - `cli/src/main.rt`(Rust 방언, 증명 밖)의 일: `std::env::args` 로 모드 고르기(첫 인자가 `number` 인가),
-    `read_to_end` 로 표준 입력을 끝까지 읽기, `write_all` 로 결과 쓰기.
+  - Rattle 의 Linux 입출력 모형과 std 계약: `io::read`·`io::write_all`·`env::args`/`next_bytes` 의 계약,
+    `this-call.inputs.arguments` 가 실제 argv 라는 것.
   - core 라이브러리 함수의 계약(`from_utf8`·`first_char`·`char::from_u32`·`encode_utf8`·`str::parse`).
   - Rattle 백엔드.
-
-  `ensures io` (syscall 기록) 수준의 정리는 아니다.
 
   예전 바이너리와 다른 점은 하나다. UTF-8 이 아닌 줄이 있으면 예전 바이너리는 앞 줄들을 쓰고 panic 했고(종료 코드 132),
   지금은 아무것도 쓰지 않고 1 로 끝난다. 그 밖에는 바이트까지 같다: 실제 대조 입력 30,000줄과 42,001줄,
   가장자리 입력 24개(빈 입력, 줄바꿈 없는 끝, CRLF, 홀로 있는 CR, BOM, NUL, 4바이트 글자, `+5`, `007`, 2^64, 빈 줄 등).
-- **증명 안 됨**: 금액 읽기의 소수부와 80자리까지의 긴 정수부(위 정리는 정수 10^20 미만만). 실행 파일의 syscall 수준 정리.
+- **증명 안 됨**: 금액 읽기의 소수부와 80자리까지의 긴 정수부(위 정리는 정수 10^20 미만만). CLI 가 1 로 끝나는 경우의 출력, U+FFFD 갈래가 쓰이지 않는다는 것.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
   곧 "표준 발음법대로"를 뜻하지 않는다. 규정과 같다고 증명된 범위와 다른 곳은 `STANDARDS.md`.
 

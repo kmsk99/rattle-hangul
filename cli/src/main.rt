@@ -1,26 +1,64 @@
 //! es-hangul 대조용 CLI. 컴파일된 hangul 크레이트를 실제로 돌려 본다.
-//! 표준 입력 전체에서 표준 출력 전체를 만드는 일은 `run.rt` 가 하고, 그 결과가 `specs/Run.antt` 의 명세와 같다는 것이
-//! 증명된다(줄 나누기, UTF-8 풀기와 적기, 숫자 모드의 u64 읽기, `line.rt` 의 한 줄까지).
-//! 여기(Rust 방언, 증명 밖)서는 인자 읽기, 표준 입력을 끝까지 읽기, 표준 출력에 쓰기만 한다.
+//! `main` 의 계약이 시스템 호출 수준의 정리다(`specs/Io.antt`): 표준 입력을 읽고 표준 출력에 쓰기만 하고,
+//! 0 으로 끝나면 표준 입력을 끝까지 읽었고 표준 출력에 쓴 바이트 전체가 `run_out` (명세 `specs/Run.antt`)이다.
 //!
 //! `hangul-cli text`  : 줄마다 탭으로 나눈 필드 (scripts/e2e.mjs 의 TEXT_FIELDS 순서)
 //! `hangul-cli number`: 줄마다 10진 정수 하나 또는 금액 문자열, 필드는 NUMBER_FIELDS 순서
 //! `None` 은 `<None>`, 정의역 밖이라 부르지 않은 것은 `<->` 로 적는다.
-//! 입력에 UTF-8 이 아닌 줄이 있으면 아무것도 쓰지 않고 1 로 끝난다.
-
-#![dialect(Rust)]
+//! 입력에 UTF-8 이 아닌 줄이 있거나 시스템 호출이 실패하면 1 로 끝난다.
 
 mod line;
 mod run;
 
-use std::io::{self, Read, Write};
+use std::env;
+use std::io::{self, Errno};
 
-fn main() {
-    let number = std::env::args().nth(1).as_deref() == Some("number");
+ghost { from Rattle.hangul_cli.specs.Io use Stdio, SawEnd, Done, number_mode, number_arg, Own, Transfers, all_calls };
+
+/// 첫 인자가 "number" 인가.
+#[total]
+fn is_number(arg: &[u8]) -> bool
+    ensures { result ≡ number_arg arg.now }
+{
+    arg.len() == 6 && arg[0] == 110 && arg[1] == 117 && arg[2] == 109 && arg[3] == 98 && arg[4] == 101 && arg[5] == 114
+}
+
+/// 표준 입력을 끝까지 읽어 input 뒤에 붙인다.
+fn read_all(input: &mut Vec<u8>) -> Result<(), Errno>
+    requires io { Transfers 0 1 io.old input.old [] }
+    always io { Own Stdio io.log }
+    ensures io { elim result [ | Ok _ ↦ Transfers 0 1 io.new input.new [] × SawEnd io.new | Err _ ↦ ⊤ ] }
+{
+    let mut buffer = [0u8; 4096];
+    loop {
+        let count = io::read(0, &mut buffer)?;
+        if count == 0 {
+            return Ok(());
+        }
+        input.extend_from_slice(buffer.split_at(count).0);
+    }
+}
+
+fn main() -> u8
+    always io { Own Stdio io.log }
+    ensures io { result ≡ 0 → Done (number_mode this-call.inputs.arguments) (all_calls io.log) }
+{
+    let mut arguments = env::args();
+    let _path = arguments.next_bytes();
+    let number = match arguments.next_bytes() {
+        Some(arg) => is_number(arg),
+        None => false,
+    };
     let mut input = Vec::new();
-    io::stdin().lock().read_to_end(&mut input).unwrap();
-    match run::run(number, &input) {
-        Some(out) => io::stdout().lock().write_all(&out).unwrap(),
-        None => std::process::exit(1),
+    match read_all(&mut input) {
+        Ok(()) => {}
+        Err(_) => return 1,
+    }
+    let Some(out) = run::run(number, &input) else {
+        return 1;
+    };
+    match io::write_all(1, &out) {
+        Ok(()) => 0,
+        Err(_) => 1,
     }
 }

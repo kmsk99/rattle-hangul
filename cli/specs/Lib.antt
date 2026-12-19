@@ -1,3 +1,4 @@
--- hangul_cli 명세. 출력 한 줄이 어떤 코드포인트 목록인가 (`Line`), 입력 전체에서 출력 전체 (`Run`).
+-- hangul_cli 명세. 출력 한 줄(`Line`), 입력 전체에서 출력 전체(`Run`), 시스템 호출(`Io`).
 pub mod Line
 pub mod Run
+pub mod Io

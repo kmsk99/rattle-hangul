@@ -1,0 +1,37 @@
+-- hangul_cli 가 시스템 호출로 하는 일 (main 의 계약).
+-- 표준 입력(0)을 읽고 표준 출력(1)에 쓰는 것 말고는 아무 호출도 하지 않는다(Stdio, 언제나).
+-- 0 으로 끝나면: 표준 입력의 끝(0 을 돌려준 read)을 보았고 그 뒤로는 입력을 읽지 않았으며(SawEnd),
+-- 읽은 바이트 전체 input 에 대해 run_out 이 Some out 이고 표준 출력에 쓴 바이트 전체가 out 이다(Done).
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.std.specs.System.Io use Own, Transfers, all_calls
+from Rattle.std.specs.System.Io use Exchange, bytes_in, is_transfer
+from RattleIntegers.Integer use pos
+from RattleGenerated.Prelude use Bool, List, Option, Some, [], eqb, false, true, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use get_or, length
+from Rattle.hangul_cli.specs.Run use run_out
+
+-- 표준 입력을 읽고 표준 출력에 쓰기만 했다.
+abbrev pub Stdio : List Exchange → Type 0
+Stdio calls = (read written : List ℕ) × Transfers 0 1 calls read written
+
+-- 0 을 돌려준 read(입력의 끝)가 있고, 표준 입력에서 받은 바이트는 모두 그 read 까지에서 왔다.
+abbrev pub SawEnd : List Exchange → Type 0
+SawEnd calls =
+    (earlier later : List Exchange) × (last : Exchange) × ((earlier ++ [ last ]) ++ later ≡ calls)
+    × (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0) × (bytes_in 0 calls ≡ bytes_in 0 (earlier ++ [ last ]))
+
+-- 바이트가 정확히 "number" 인가
+abbrev pub number_arg : List ℕ → Bool
+number_arg a =
+    eqb (length a) 6 && (eqb (get_or a 0 0) 110 && (eqb (get_or a 1 0) 117 && (eqb (get_or a 2 0) 109
+    && (eqb (get_or a 3 0) 98 && (eqb (get_or a 4 0) 101 && eqb (get_or a 5 0) 114)))))
+
+-- 첫 인자(경로 다음)가 "number" 인가
+abbrev pub number_mode : List (List ℕ) → Bool
+number_mode given = number_arg (get_or given 1 [])
+
+-- 0 으로 끝났을 때
+abbrev pub Done : Bool → List Exchange → Type 0
+Done m calls =
+    (input out : List ℕ) × Transfers 0 1 calls input out × (run_out m input ≡ Some out) × SawEnd calls
