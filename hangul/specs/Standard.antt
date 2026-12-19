@@ -14,3 +14,5 @@ pub mod Romanization
 pub mod Coda
 -- 표준 발음법 제5장 음의 동화 (제17~22항)와 제23항 경음화
 pub mod Assimilation
+-- 위 한 자리 규칙을 글 전체로
+pub mod Text

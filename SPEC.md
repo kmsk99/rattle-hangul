@@ -108,6 +108,11 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     (제12항 1~3·붙임1 → 대표음 → 제19·18·20·23항). 조건: `differs hard t l t2 ≡ false`, 곧 차이 D23 D24 D19 D20 D18 D12 F-ㅎ 가
     아님. 경우 3,941만 개를 단계 한도에 맞게 126조각(`consonant_slice`)으로 계산하고 `add_one` 으로 이어 붙였다.
     제19항(ㅂ 뒤 ㄹ)·제23항(ㅈ)·제17항(ㅌ+ㅣ) 항목을 틀리게 바꾸거나 D12 조건을 빼면 빌드가 거부한다.
+  - 글 전체 (`proofs/StandardText.antt`, 규정 명세 `specs/Standard/Text.antt` 의 `said_text`). `standardize-text`:
+    `syl_space text → exception text ≡ None → clean_text on text → standardize text on ≡ Some (said_text on text)`.
+    `clean_text` 는 위 한 자리 정리의 예외 술어를 어절의 모든 자리로 넓힌 것(자음 앞 `differs`, 모음 앞 `inserts_n` 과
+    es-hangul 의 자모 이름 종류 0, 어말 받침 'ㅎ' 아님). 한 자리 정리 세 개를 `process` 의 귀납으로 잇고, 띄어쓰기·예외 단어까지 넓혔다.
+    모음 앞 자모 이름 조건이나 어말 'ㅎ' 조건을 빼거나, 명세의 어말 받침을 대표음이 아닌 원래 받침으로 바꾸면 빌드가 거부한다.
 - **증명 안 됨**: 아래 "정리 후보"의 나머지(`decompose (compose …)`, `number_to_hangul_mixed` 단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
   정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이

@@ -1,0 +1,303 @@
+-- 한 자리 정리(proofs/Standard.antt 의 final-standard, ending-standard-17, consonant-standard)를 글 전체로 넓힌다.
+-- es-hangul 의 standardize 가 글 전체에서 규정 명세(specs/Standard/Text.antt 의 said_text)와 같은 발음을 낸다.
+-- 조건은 한 자리 정리의 예외 술어(D12 D18 D19 D20 D23 D24 D29 F-ㅎ)를 어절의 모든 자리로 넓힌 것이다.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, inl, inr, [], cond, eqb, false, leb, length, ltb, not, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌||◌, ◌∷◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from native.List use get_or
+from native.Bool use all_below, of_all_below
+from Rattle.hangul.specs.Syllable use cho_table
+from Rattle.hangul.specs.Pronunciation use
+    is_syllable, cho_of, jung_of, jong_of, step, process, syllables, reassemble, combine, index_of, combined_kind,
+    phrase_out, join_phrases, split_spaces, push_front, opt_cons, opt_cons2, opt_append, exception, or_else,
+    standardize, JONG_SLOT, JUNG_SLOT
+from Rattle.hangul.specs.Standard.Romanization use onset, nucleus, coda
+from Rattle.hangul.specs.Standard.Coda use onset_jamo, sound_jamo, art8, word_final
+from Rattle.hangul.specs.Standard.Assimilation use before_ending_17, before_consonant
+from Rattle.hangul.specs.Standard.Text use
+    compose_syl, pair_sound, said_word, said_phrase, word_push, words, said_words, said_text
+from Rattle.hangul.crate.proofs.Standard use
+    final-standard, ending-standard-17, consonant-standard, inserts_n, differs, kind_ok
+from Rattle.hangul.crate.proofs.StandardRoman use kind-lt
+
+-- ── 조건: 한 자리 예외 술어를 어절로 넓힌 것 ───────────────────────────
+
+-- 한 자리가 정리의 범위 안인가. 뒤가 모음이면 es-hangul 이 자모 이름(제16항)을 보지 않고 D29 가 아니어야 하고,
+-- 뒤가 자음이면 D23 D24 D19 D20 D18 D12 F-ㅎ 가 아니어야 한다.
+abbrev pub pair_clean : Bool → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+pair_clean on kind t l v t2 = cond (eqb l 11) (eqb kind 0 && not (inserts_n t v t2)) (not (differs on t l t2))
+
+-- 어절의 모든 자리 (es-hangul 이 그 자리에서 보는 자모 이름 종류는 combined_kind ph i), 마지막 받침은 'ㅎ' 이 아님(F-ㅎ)
+abbrev pub clean_from : Bool → List ℕ → ℕ → List ℕ → Bool
+clean_from _ _ _ [] = true
+clean_from on ph i (d ∷ []) = not (eqb (coda d) 27)
+clean_from on ph i (d ∷ (e ∷ rest)) =
+  pair_clean on (combined_kind ph i) (coda d) (onset e) (nucleus e) (coda e) && clean_from on ph (suc i) (e ∷ rest)
+
+abbrev pub all_clean : Bool → List (List ℕ) → Bool
+all_clean _ [] = true
+all_clean on (p ∷ ps) = clean_from on p 0 p && all_clean on ps
+
+-- 글 전체: es-hangul 이 띄어쓰기로 나눈 어절마다
+abbrev pub clean_text : Bool → List ℕ → Bool
+clean_text on text = all_clean on (split_spaces text)
+
+abbrev pub syl_only : List ℕ → Bool
+syl_only [] = true
+syl_only (c ∷ rest) = is_syllable c && syl_only rest
+
+abbrev pub syl_space : List ℕ → Bool
+syl_space [] = true
+syl_space (c ∷ rest) = (is_syllable c || eqb c 32) && syl_space rest
+
+-- ── 표 사실 (계산) ─────────────────────────────────────────────────────
+
+abbrev pub opt_is : Option ℕ → ℕ → Bool
+opt_is None _ = false
+opt_is (Some x) k = eqb x k
+
+pub opt_is-eq : (o : Option ℕ) (k : ℕ) → opt_is o k ≡ true → o ≡ Some k
+opt_is-eq None k h = grind_qf
+opt_is-eq (Some x) k h = grind_qf
+
+pub cho-onset : cho_table ≡ onset_jamo
+cho-onset = refl
+
+pub idx-cho : (a : ℕ) → a < 19 → index_of (get_or cho_table a 0) cho_table ≡ Some a
+idx-cho a h = opt_is-eq (index_of (get_or cho_table a 0) cho_table) a
+  (of_all_below 19 (λ k. opt_is (index_of (get_or cho_table k 0) cho_table) k) refl a h)
+
+pub idx-jung : (v : ℕ) → v < 21 → index_of (get_or JUNG_SLOT v 0) JUNG_SLOT ≡ Some v
+idx-jung v h = opt_is-eq (index_of (get_or JUNG_SLOT v 0) JUNG_SLOT) v
+  (of_all_below 21 (λ k. opt_is (index_of (get_or JUNG_SLOT k 0) JUNG_SLOT) k) refl v h)
+
+abbrev pub sound_idx : ℕ → Bool
+sound_idx c = not (art8 c) || opt_is (index_of (sound_jamo c) JONG_SLOT) c
+
+pub idx-sound : (c : ℕ) → c < 28 → art8 c ≡ true → index_of (sound_jamo c) JONG_SLOT ≡ Some c
+idx-sound c h h8 =
+  let all : sound_idx c ≡ true = of_all_below 28 (λ k. sound_idx k) refl c h in
+  opt_is-eq (index_of (sound_jamo c) JONG_SLOT) c grind_qf
+
+pub art8-lt : (c : ℕ) → art8 c ≡ true → c < 28
+art8-lt c h = grind_qf
+
+-- 규정의 (첫소리, 모음, 받침소리)를 es-hangul 의 칸으로 적어 조합하면 규정의 음절이다
+pub combine-norm : (a v c : ℕ) → a < 19 → v < 21 → art8 c ≡ true
+    → combine (get_or cho_table a 0) (get_or JUNG_SLOT v 0) (sound_jamo c) ≡ Some (compose_syl a v c)
+combine-norm a v c ha hv hc =
+  let i1 = idx-cho a ha in
+  let i2 = idx-jung v hv in
+  let i3 = idx-sound c (art8-lt c hc) hc in
+  grind_qf (i1, i2, i3)
+
+-- 한 자리 규정 결과의 범위: 받침은 제8항의 7개, 첫소리는 19개 안
+abbrev pub pair_bound : Bool → ℕ → ℕ → ℕ → Bool
+pair_bound on t l v = art8 (pair_sound on t l v).0 && ltb (pair_sound on t l v).1 19
+
+pub pair-bound-table : (on : Bool) → all_below 28 (λ u. all_below 19 (λ m. all_below 21 (λ w. pair_bound on u m w))) ≡ true
+pair-bound-table true = refl
+pair-bound-table false = refl
+
+pub pair-bound-on : (on : Bool) (t l v : ℕ) → t < 28 → l < 19 → v < 21 → pair_bound on t l v ≡ true
+pair-bound-on on t l v ht hl hv =
+  let a = of_all_below 28 (λ u. all_below 19 (λ m. all_below 21 (λ w. pair_bound on u m w))) (pair-bound-table on) t ht in
+  let b = of_all_below 19 (λ m. all_below 21 (λ w. pair_bound on t m w)) a l hl in
+  of_all_below 21 (λ w. pair_bound on t l w) b v hv
+
+pub final-bound : (t : ℕ) → t < 28 → art8 (word_final t) ≡ true
+final-bound t h = of_all_below 28 (λ u. art8 (word_final u)) refl t h
+
+pub syl-index : (d : ℕ) → is_syllable d ≡ true → (cho_of d < 19) × (jung_of d < 21) × (jong_of d < 28)
+syl-index d h = (grind, grind, grind)
+
+pub pair-eta : (p : ℕ × ℕ) (x y : ℕ) → p.0 ≡ x → p.1 ≡ y → p ≡ (x, y)
+pair-eta p x y h0 h1 = grind_qf
+
+-- ── 한 자리: es-hangul 의 step = 규정 ─────────────────────────────────
+
+abbrev pub tri : ℕ → ℕ → ℕ × ℕ × ℕ
+tri a d = (get_or cho_table a 0, get_or JUNG_SLOT (jung_of d) 0, get_or JONG_SLOT (jong_of d) 0)
+
+-- 뒤가 모음 (첫소리 'ㅇ')
+pub link-vowel : (on : Bool) (kind : ℕ) (d e : ℕ) → is_syllable d ≡ true → is_syllable e ≡ true → cho_of e ≡ 11
+    → kind ≡ 0 → inserts_n (jong_of d) (jung_of e) (jong_of e) ≡ false
+    → step on kind (get_or JUNG_SLOT (jung_of d) 0) (get_or JONG_SLOT (jong_of d) 0) true (get_or cho_table (cho_of e) 0)
+        (get_or JUNG_SLOT (jung_of e) 0) (get_or JONG_SLOT (jong_of e) 0)
+      ≡ (sound_jamo (pair_sound on (jong_of d) (cho_of e) (jung_of e)).0,
+         get_or cho_table (pair_sound on (jong_of d) (cho_of e) (jung_of e)).1 0)
+link-vowel on kind d e hd he h11 hk hn =
+  let sd = syl-index d hd in
+  let se = syl-index e he in
+  let hok : kind_ok kind (jong_of d) ≡ true = grind_qf in
+  let f = ending-standard-17 on kind (jung_of d) (jong_of d) (jung_of e) (jong_of e) grind_qf sd.1 sd.2 se.1 se.2 hok hn in
+  let c11 : get_or cho_table (cho_of e) 0 ≡ 12615 = grind_qf in
+  let ps : pair_sound on (jong_of d) (cho_of e) (jung_of e) ≡ before_ending_17 0 (jong_of d) (jung_of e) = grind_qf in
+  let st = step on kind (get_or JUNG_SLOT (jung_of d) 0) (get_or JONG_SLOT (jong_of d) 0) true (get_or cho_table (cho_of e) 0)
+        (get_or JUNG_SLOT (jung_of e) 0) (get_or JONG_SLOT (jong_of e) 0) in
+  let x = pair_sound on (jong_of d) (cho_of e) (jung_of e) in
+  pair-eta st (sound_jamo x.0) (get_or cho_table x.1 0) (grind_qf (f, c11, ps, hk)) (grind_qf (f, c11, ps, hk, cho-onset))
+
+-- 뒤가 자음
+pub link-consonant : (on : Bool) (kind : ℕ) (d e : ℕ) → is_syllable d ≡ true → is_syllable e ≡ true → eqb (cho_of e) 11 ≡ false
+    → kind < 3 → differs on (jong_of d) (cho_of e) (jong_of e) ≡ false
+    → step on kind (get_or JUNG_SLOT (jung_of d) 0) (get_or JONG_SLOT (jong_of d) 0) true (get_or cho_table (cho_of e) 0)
+        (get_or JUNG_SLOT (jung_of e) 0) (get_or JONG_SLOT (jong_of e) 0)
+      ≡ (sound_jamo (pair_sound on (jong_of d) (cho_of e) (jung_of e)).0,
+         get_or cho_table (pair_sound on (jong_of d) (cho_of e) (jung_of e)).1 0)
+link-consonant on kind d e hd he h11 hk hdf =
+  let sd = syl-index d hd in
+  let se = syl-index e he in
+  let f = consonant-standard on kind (jung_of d) (jong_of d) (cho_of e) (jung_of e) (jong_of e) hk sd.1 sd.2 se.0 se.1 se.2 h11 hdf in
+  let co : get_or cho_table (cho_of e) 0 ≡ get_or onset_jamo (cho_of e) 0 = ap (λ L. get_or L (cho_of e) 0) cho-onset in
+  let ps : pair_sound on (jong_of d) (cho_of e) (jung_of e) ≡ before_consonant on (jong_of d) (cho_of e) (jung_of e) = grind_qf in
+  let st = step on kind (get_or JUNG_SLOT (jung_of d) 0) (get_or JONG_SLOT (jong_of d) 0) true (get_or cho_table (cho_of e) 0)
+        (get_or JUNG_SLOT (jung_of e) 0) (get_or JONG_SLOT (jong_of e) 0) in
+  let x = pair_sound on (jong_of d) (cho_of e) (jung_of e) in
+  pair-eta st (sound_jamo x.0) (get_or cho_table x.1 0) (grind_qf (f, co, ps)) (grind_qf (f, co, ps, cho-onset))
+
+-- ── 어절 ──────────────────────────────────────────────────────────────
+
+pub word-last : (on : Bool) (ph : List ℕ) (i a d : ℕ) → a < 19 → is_syllable d ≡ true → eqb (jong_of d) 27 ≡ false
+    → reassemble [ d ] (process on ph i [ tri a d ]) ≡ Some (said_word on a [ d ])
+word-last on ph i a d ha hd h27 =
+  let sd = syl-index d hd in
+  let f = final-standard on (jung_of d) (jong_of d) sd.1 sd.2 h27 in
+  let c = combine-norm a (jung_of d) (word_final (jong_of d)) ha sd.1 (final-bound (jong_of d) sd.2) in
+  grind_qf (f, c)
+
+pub word-link : (on : Bool) (ph rest : List ℕ) (i a d e : ℕ) → a < 19 → is_syllable d ≡ true → is_syllable e ≡ true
+    → step on (combined_kind ph i) (get_or JUNG_SLOT (jung_of d) 0) (get_or JONG_SLOT (jong_of d) 0) true
+        (get_or cho_table (cho_of e) 0) (get_or JUNG_SLOT (jung_of e) 0) (get_or JONG_SLOT (jong_of e) 0)
+      ≡ (sound_jamo (pair_sound on (jong_of d) (cho_of e) (jung_of e)).0,
+         get_or cho_table (pair_sound on (jong_of d) (cho_of e) (jung_of e)).1 0)
+    → reassemble (e ∷ rest) (process on ph (suc i) (tri (pair_sound on (jong_of d) (cho_of e) (jung_of e)).1 e ∷ syllables rest))
+      ≡ Some (said_word on (pair_sound on (jong_of d) (cho_of e) (jung_of e)).1 (e ∷ rest))
+    → reassemble (d ∷ (e ∷ rest)) (process on ph i (tri a d ∷ syllables (e ∷ rest))) ≡ Some (said_word on a (d ∷ (e ∷ rest)))
+word-link on ph rest i a d e ha hd he f ih =
+  let sd = syl-index d hd in
+  let x = pair_sound on (jong_of d) (cho_of e) (jung_of e) in
+  let se = syl-index e he in
+  let b = pair-bound-on on (jong_of d) (cho_of e) (jung_of e) sd.2 se.0 se.1 in
+  let h8 : art8 x.0 ≡ true = grind_qf in
+  let c = combine-norm a (jung_of d) x.0 ha sd.1 h8 in
+  let es : syllables (e ∷ rest) ≡ tri (cho_of e) e ∷ syllables rest = grind_qf in
+  let ep : process on ph i (tri a d ∷ syllables (e ∷ rest))
+      ≡ (get_or cho_table a 0, get_or JUNG_SLOT (jung_of d) 0, sound_jamo x.0) ∷ process on ph (suc i) (tri x.1 e ∷ syllables rest) =
+    ap (λ xs. process on ph i (tri a d ∷ xs)) es ∙ grind_qf f in
+  ap (reassemble (d ∷ (e ∷ rest))) ep ∙ grind_qf (c, ih)
+
+pub word-pick-case : (on : Bool) (ph rest : List ℕ) (i d e : ℕ) (b : Bool) → eqb (cho_of e) 11 ≡ b
+    → is_syllable d ≡ true → is_syllable e ≡ true → clean_from on ph i (d ∷ (e ∷ rest)) ≡ true
+    → step on (combined_kind ph i) (get_or JUNG_SLOT (jung_of d) 0) (get_or JONG_SLOT (jong_of d) 0) true
+        (get_or cho_table (cho_of e) 0) (get_or JUNG_SLOT (jung_of e) 0) (get_or JONG_SLOT (jong_of e) 0)
+      ≡ (sound_jamo (pair_sound on (jong_of d) (cho_of e) (jung_of e)).0,
+         get_or cho_table (pair_sound on (jong_of d) (cho_of e) (jung_of e)).1 0)
+word-pick-case on ph rest i d e true hb hd he hc =
+  let h11 : cho_of e ≡ 11 = grind_qf in
+  let hk : combined_kind ph i ≡ 0 = grind_qf in
+  let hn : inserts_n (jong_of d) (jung_of e) (jong_of e) ≡ false = grind_qf in
+  link-vowel on (combined_kind ph i) d e hd he h11 hk hn
+word-pick-case on ph rest i d e false hb hd he hc =
+  let hdf : differs on (jong_of d) (cho_of e) (jong_of e) ≡ false = grind_qf in
+  link-consonant on (combined_kind ph i) d e hd he hb (kind-lt ph i) hdf
+
+pub word-pick : (on : Bool) (ph rest : List ℕ) (i d e : ℕ) → is_syllable d ≡ true → is_syllable e ≡ true
+    → clean_from on ph i (d ∷ (e ∷ rest)) ≡ true
+    → step on (combined_kind ph i) (get_or JUNG_SLOT (jung_of d) 0) (get_or JONG_SLOT (jong_of d) 0) true
+        (get_or cho_table (cho_of e) 0) (get_or JUNG_SLOT (jung_of e) 0) (get_or JONG_SLOT (jong_of e) 0)
+      ≡ (sound_jamo (pair_sound on (jong_of d) (cho_of e) (jung_of e)).0,
+         get_or cho_table (pair_sound on (jong_of d) (cho_of e) (jung_of e)).1 0)
+word-pick on ph rest i d e hd he hc = word-pick-case on ph rest i d e (eqb (cho_of e) 11) refl hd he hc
+
+pub word-eq : (on : Bool) (ph rest : List ℕ) (i a d : ℕ) → a < 19 → is_syllable d ≡ true → syl_only rest ≡ true
+    → clean_from on ph i (d ∷ rest) ≡ true
+    → reassemble (d ∷ rest) (process on ph i (tri a d ∷ syllables rest)) ≡ Some (said_word on a (d ∷ rest))
+word-eq on ph [] i a d ha hd hr hc = word-last on ph i a d ha hd grind_qf
+word-eq on ph (e ∷ rest) i a d ha hd hr hc =
+  let he : is_syllable e ≡ true = grind_qf in
+  let hr2 : syl_only rest ≡ true = grind_qf in
+  let sd = syl-index d hd in
+  let se = syl-index e he in
+  let x = pair_sound on (jong_of d) (cho_of e) (jung_of e) in
+  let b = pair-bound-on on (jong_of d) (cho_of e) (jung_of e) sd.2 se.0 se.1 in
+  let hx : x.1 < 19 = grind_qf in
+  let hc2 : clean_from on ph (suc i) (e ∷ rest) ≡ true = grind_qf in
+  let ih = word-eq on ph rest (suc i) x.1 e hx he hr2 hc2 in
+  word-link on ph rest i a d e ha hd he (word-pick on ph rest i d e hd he hc) ih
+
+
+pub phrase-eq : (on : Bool) (ph : List ℕ) → syl_only ph ≡ true → clean_from on ph 0 ph ≡ true
+    → phrase_out on ph ≡ Some (said_phrase on ph)
+phrase-eq on [] hs hc = refl
+phrase-eq on (d ∷ rest) hs hc =
+  let hd : is_syllable d ≡ true = grind_qf in
+  let hr : syl_only rest ≡ true = grind_qf in
+  let sd = syl-index d hd in
+  let es : syllables (d ∷ rest) ≡ tri (cho_of d) d ∷ syllables rest = grind_qf in
+  ap (λ xs. reassemble (d ∷ rest) (process on (d ∷ rest) 0 xs)) es ∙ word-eq on (d ∷ rest) rest 0 (cho_of d) d sd.0 hd hr hc
+
+-- ── 띄어쓰기 ──────────────────────────────────────────────────────────
+
+pub push-same : (c : ℕ) (ps : List (List ℕ)) → push_front c ps ≡ word_push c ps
+push-same c [] = refl
+push-same c (p ∷ ps) = refl
+
+pub words-same : (text : List ℕ) → split_spaces text ≡ words text
+words-same [] = refl
+words-same (c ∷ rest) = grind_qf (words-same rest, push-same c (split_spaces rest), push-same c (words rest))
+
+abbrev pub all_syl_only : List (List ℕ) → Bool
+all_syl_only [] = true
+all_syl_only (p ∷ ps) = syl_only p && all_syl_only ps
+
+pub push-syl : (c : ℕ) (ps : List (List ℕ)) → is_syllable c ≡ true → all_syl_only ps ≡ true
+    → all_syl_only (push_front c ps) ≡ true
+push-syl c [] hc hp = grind_qf
+push-syl c (p ∷ ps) hc hp = grind_qf
+
+pub split-syl-case : (c : ℕ) (rest : List ℕ) (b : Bool) → eqb c 32 ≡ b → syl_space (c ∷ rest) ≡ true
+    → all_syl_only (split_spaces rest) ≡ true → all_syl_only (split_spaces (c ∷ rest)) ≡ true
+split-syl-case c rest true hb h rec = grind_qf rec
+split-syl-case c rest false hb h rec =
+  let hc : is_syllable c ≡ true = grind_qf in
+  grind_qf (push-syl c (split_spaces rest) hc rec)
+
+pub syl-space-tail : (c : ℕ) (rest : List ℕ) → syl_space (c ∷ rest) ≡ true → syl_space rest ≡ true
+syl-space-tail c rest h = grind_qf
+
+pub split-syl : (text : List ℕ) → syl_space text ≡ true → all_syl_only (split_spaces text) ≡ true
+split-syl [] h = refl
+split-syl (c ∷ rest) h = split-syl-case c rest (eqb c 32) refl h (split-syl rest (syl-space-tail c rest h))
+
+pub join-eq : (on : Bool) (ps : List (List ℕ)) → all_syl_only ps ≡ true → all_clean on ps ≡ true
+    → join_phrases on ps ≡ Some (said_words on ps)
+join-eq on [] hs hc = refl
+join-eq on (p ∷ []) hs hc =
+  let hp : syl_only p ≡ true = grind_qf in
+  let hcp : clean_from on p 0 p ≡ true = grind_qf in
+  phrase-eq on p hp hcp
+join-eq on (p ∷ (q ∷ ps)) hs hc =
+  let hp : syl_only p ≡ true = grind_qf in
+  let hcp : clean_from on p 0 p ≡ true = grind_qf in
+  let hr : all_syl_only (q ∷ ps) ≡ true = grind_qf in
+  let hcr : all_clean on (q ∷ ps) ≡ true = grind_qf in
+  let a = phrase-eq on p hp hcp in
+  let b = join-eq on (q ∷ ps) hr hcr in
+  grind_qf (a, b)
+
+-- ═══ 정리: es-hangul 의 표준 발음 = 규정 명세 (글 전체) ═══
+-- 완성형 음절과 띄어쓰기로 된 글이 es-hangul 의 예외 단어 6개가 아니고, 어절의 모든 자리가 한 자리 정리의 범위
+-- 안이면(clean_text: D12 D18 D19 D20 D23 D24 D29 F-ㅎ 가 아니고, 모음 앞 자리에서 es-hangul 이 자모 이름을 보지 않음),
+-- es-hangul 의 standardize 는 규정 명세 said_text 와 같은 발음을 낸다. on 은 경음화(제23항) 켬·끔.
+pub standardize-text : (on : Bool) (text : List ℕ) → syl_space text ≡ true → exception text ≡ None
+    → clean_text on text ≡ true → standardize text on ≡ Some (said_text on text)
+standardize-text on [] hs he hc = refl
+standardize-text on (c ∷ rest) hs he hc =
+  let j = join-eq on (split_spaces (c ∷ rest)) (split-syl (c ∷ rest) hs) hc in
+  let w = words-same (c ∷ rest) in
+  let e : standardize (c ∷ rest) on ≡ or_else (exception (c ∷ rest)) (join_phrases on (split_spaces (c ∷ rest))) = grind_qf in
+  e ∙ ap (λ o. or_else o (join_phrases on (split_spaces (c ∷ rest)))) he ∙ j ∙ ap (λ ps. Some (said_words on ps)) w
