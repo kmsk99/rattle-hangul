@@ -1,0 +1,89 @@
+-- es-hangul 이 'ㄴ' 첨가를 시도하는 자리(inserts_n) 가운데 n_ok 도 n_quiet 도 아닌 갈래(nl_hard)는 어느 형태소 표시의
+-- 규정과도 다르다. proofs/StandardMorpheme.antt 의 compound-standard(n_ok → 표시 2)·compound-quiet(n_quiet → 표시 0)와
+-- 합치면, inserts_n 자리는 세 갈래로 빠짐없이 갈리고, 셋째 갈래는 표시를 어떻게 붙여도 규정과 같아지지 않는다.
+-- 예: 금요일(ㅡ, ㅁ + '요') es-hangul (ㅁ, ㅁ) [금묘일], 늦여름 [늗져름], 집일 [집빌]. 표시 0 은 (없음, ㅁ),
+-- 표시 1 도 모음 앞에서는 표시 0 과 같고, 표시 2·3·4 는 모음 앞에서 모두 제29항의 (ㅁ, ㄴ) 이다.
+-- 받침 'ㅅ' (사이시옷 자리) 도 이 갈래에 든다: 훗일 (ㅜ 는 n_ok 갈래이므로 해당 없음), 짓이기다 같은 ㅣ 모음 뒤 'ㅅ'.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, inl, inr, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌<◌, ◌||◌, ◌∷◌, ◌≢◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from native.List use get_or
+from native.Bool use all_below, of_all_below
+from Rattle.hangul.specs.Pronunciation use step, JONG_SLOT, JUNG_SLOT
+from Rattle.hangul.specs.Standard.Coda use onset_jamo, sound_jamo
+from Rattle.hangul.specs.Standard.Morpheme use pair_marked
+from Rattle.hangul.crate.proofs.Standard use from2, cases_lt, inserts_n, j_vowel
+from Rattle.hangul.crate.proofs.StandardMorpheme use n_ok, n_quiet
+
+-- 셋째 갈래
+abbrev pub nl_hard : ℕ → ℕ → ℕ → ℕ → Bool
+nl_hard cv t v t2 = inserts_n t v t2 && (not (n_ok cv t) && not (n_quiet cv t))
+
+-- es-hangul 의 (받침, 첫소리) 가 표시 결과의 자모와 같은가
+abbrev pub same_out : ℕ × ℕ → ℕ × ℕ → Bool
+same_out s p = eqb s.0 (sound_jamo p.0) && eqb s.1 (get_or onset_jamo p.1 0)
+
+-- 받침 t 뒤에 'ㅇ' 으로 시작하는 음절(모음 v, 받침 t2)이 올 때 es-hangul 의 한 자리 (자모 이름 아님)
+abbrev pub es_nl : Bool → ℕ → ℕ → ℕ → ℕ → ℕ × ℕ
+es_nl hard cv t v t2 =
+  step hard 0 (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true 12615 (get_or JUNG_SLOT v 0) (get_or JONG_SLOT t2 0)
+
+-- ── 계산 ──────────────────────────────────────────────────────────────
+
+abbrev pub nh_case : ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+nh_case b cv t v t2 =
+  not (nl_hard cv t v t2)
+  || all_below 5 (λ m. not (same_out (es_nl (eqb b 1) cv t v t2) (pair_marked (eqb b 1) m t 11 v)))
+
+abbrev pub nh_inner : ℕ → ℕ → ℕ → Bool
+nh_inner b t v = all_below 21 (λ cv. all_below 28 (λ t2. nh_case b cv t v t2))
+
+abbrev pub nh_outer : ℕ → Bool
+nh_outer b = all_below 28 (λ t. all_below 21 (λ v. not (not (eqb t 0) && j_vowel v) || nh_inner b t v))
+
+pub nh-outer-0 : nh_outer 0 ≡ true
+nh-outer-0 = refl
+
+pub nh-outer-1 : nh_outer 1 ≡ true
+nh-outer-1 = refl
+
+pub nh-at : (b cv t v t2 : ℕ) → b < 2 → cv < 21 → t < 28 → v < 21 → t2 < 28 → nl_hard cv t v t2 ≡ true
+    → nh_case b cv t v t2 ≡ true
+nh-at b cv t v t2 hb hc ht hv ht2 hn =
+  let outer : nh_outer b ≡ true = elim (cases_lt b 1) [
+      inl b0 ↦ let e : 0 ≡ b = grind_qf in subst (λ x. nh_outer x ≡ true) e nh-outer-0
+    | inr b1 ↦ let e : 1 ≡ b = grind_qf in subst (λ x. nh_outer x ≡ true) e nh-outer-1
+    ] in
+  let o = from2 (λ t v. not (not (eqb t 0) && j_vowel v) || nh_inner b t v) 28 21 outer t v ht hv in
+  let inner : nh_inner b t v ≡ true = grind_qf in
+  from2 (λ cv t2. nh_case b cv t v t2) 21 28 inner cv t2 hc ht2
+
+-- ═══ 정리: nl_hard 갈래는 어느 표시(0~4)의 규정과도 다르다 ═══
+-- 경음화 켬·끔, 앞 모음 cv, 받침 t, 뒤 모음 v, 뒤 받침 t2 의 모든 경우에, nl_hard 이면 es-hangul 의 (받침, 첫소리) 는
+-- 표시 m (0 기본, 1 용언 어간 + 어미, 2 'ㄴ' 첨가 경계, 3·4 사이시옷 원칙·허용) 의 규정 결과와 같지 않다.
+pub nl_hard-no-mark : (hard : Bool) (m cv t v t2 : ℕ) → m < 5 → cv < 21 → t < 28 → v < 21 → t2 < 28
+    → nl_hard cv t v t2 ≡ true → same_out (es_nl hard cv t v t2) (pair_marked hard m t 11 v) ≡ false
+nl_hard-no-mark true m cv t v t2 hm hc ht hv ht2 hn =
+  let ok = nh-at 1 cv t v t2 grind hc ht hv ht2 hn in
+  let all : all_below 5 (λ k. not (same_out (es_nl true cv t v t2) (pair_marked true k t 11 v))) ≡ true = grind_qf in
+  let one = of_all_below 5 (λ k. not (same_out (es_nl true cv t v t2) (pair_marked true k t 11 v))) all m hm in
+  grind_qf
+nl_hard-no-mark false m cv t v t2 hm hc ht hv ht2 hn =
+  let ok = nh-at 0 cv t v t2 grind hc ht hv ht2 hn in
+  let all : all_below 5 (λ k. not (same_out (es_nl false cv t v t2) (pair_marked false k t 11 v))) ≡ true = grind_qf in
+  let one = of_all_below 5 (λ k. not (same_out (es_nl false cv t v t2) (pair_marked false k t 11 v))) all m hm in
+  grind_qf
+
+-- 같은 내용을 값의 같음으로: es-hangul 의 (받침, 첫소리) 는 표시 m 의 규정 결과의 자모 쌍이 아니다.
+pub nl_hard-differs : (hard : Bool) (m cv t v t2 : ℕ) → m < 5 → cv < 21 → t < 28 → v < 21 → t2 < 28
+    → nl_hard cv t v t2 ≡ true
+    → es_nl hard cv t v t2 ≢ (sound_jamo (pair_marked hard m t 11 v).0, get_or onset_jamo (pair_marked hard m t 11 v).1 0)
+nl_hard-differs hard m cv t v t2 hm hc ht hv ht2 hn =
+  let f = nl_hard-no-mark hard m cv t v t2 hm hc ht hv ht2 hn in
+  grind_qf
+
+-- 예: 금요일 (ㅡ, ㅁ + '요'), 늦여름 (ㅡ, ㅈ + '여'), 집일 (ㅣ, ㅂ + '일')
+pub nl_hard-witness : (nl_hard 18 16 12 0 ≡ true) × (nl_hard 18 22 6 0 ≡ true) × (nl_hard 20 17 20 8 ≡ true)
+nl_hard-witness = (refl, refl, refl)

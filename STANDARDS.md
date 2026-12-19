@@ -272,7 +272,16 @@ sai-table : 베갯잇·깻잎·나뭇잎·도리깻열·뒷윷 에서 standardiz
   - `n_ok`: 앞 모음이 'ㅏ ㅐ ㅓ ㅔ ㅗ ㅜ'이고 받침이 'ㄱ ㄴ ㄷ ㄹ ㅁ ㅂ ㅇ'이거나, 받침이 'ㄴ ㄹ'. 표시 2의 제29항과 같습니다. 막일[망닐], 내복약[내봉냑], 솔잎[솔립], 휘발유[휘발류].
   - `n_quiet`: 앞 모음이 위 여섯이고 받침이 그 밖이거나, 앞 모음이 그 밖이고 받침이 'ㄶ ㅀ ㅇ'. 아무것도 덧나지 않아 표시 0(연음)과 같습니다.
   - 나머지: 앞 모음이 위 여섯이 아니고 받침이 'ㄴ ㄶ ㄹ ㅀ ㅇ'이 아닌 곳(2절 D29의 `nl_hard` 갈래). 어느 표시와도 다릅니다. 금요일 한 자리를 `compound-witness`가 계산합니다: es-hangul (ㅁ, ㅁ), 표시 2 (ㅁ, ㄴ), 표시 0 (없음, ㅁ).
-  - 파이썬 대조(경음화 켬·끔): 세 갈래가 27,756 / 63,882 / 126,510 경우이고, 셋째 갈래에서 표시 0이나 2와 같은 경우는 0입니다.
+  - 셋째 갈래가 어느 표시와도 다르다는 것은 정리 `nl_hard-no-mark`([`proofs/StandardNlHard.antt`](hangul/proofs/StandardNlHard.antt))입니다. 경음화 켬·끔과 앞 모음·받침·뒤 모음·뒤 받침의 모든 경우를 계산했습니다.
+
+    ```
+    nl_hard-no-mark : (hard : Bool) (m cv t v t2 : ℕ) → m < 5 → (범위) → nl_hard cv t v t2 ≡ true
+        → same_out (es_nl hard cv t v t2) (pair_marked hard m t 11 v) ≡ false
+    nl_hard-differs : … → es_nl hard cv t v t2 ≢ (sound_jamo (pair_marked hard m t 11 v).0, get_or onset_jamo (pair_marked hard m t 11 v).1 0)
+    ```
+
+    `nl_hard cv t v t2`는 `inserts_n t v t2`이면서 `n_ok`도 `n_quiet`도 아닌 것이고, `es_nl`은 그 자리의 es-hangul `step`(자모 이름 아님)입니다. 표시 0~4를 모두 봅니다(모음 앞에서 표시 1은 표시 0과, 표시 3·4는 표시 2와 같습니다). 예: 금요일, 늦여름, 집일(`nl_hard-witness`). `nl_hard`에서 `n_quiet` 조건이나 `n_ok` 조건을 빼면 빌드가 거부합니다(그 갈래는 표시 0·2와 같기 때문).
+  - 파이썬 대조(경음화 켬·끔): 세 갈래가 27,756 / 63,882 / 126,510 경우이고, 셋째 갈래에서 표시 0~4 가운데 하나와 같은 경우는 0입니다.
 - **제30항** (`sai-allowed`, `sai-nasal`, `sai-table`): 1에서 es-hangul은 허용 발음 [낻까]를 내고 원칙 [내까]와 다릅니다(`sai-witness`). `sai-allowed`는 받침 'ㅅ' 자리의 `consonant-standard`와 같은 내용입니다. 2는 원칙·허용 모두와 같습니다. 3은 es-hangul의 예외 낱말 다섯에서만 같고, 같은 꼴의 다른 낱말(훗일, 뒷일)이나 조사가 붙은 꼴(깻잎을)은 다릅니다.
 - 빌드가 거부한 변형: `stem_differs`에서 D11을 뺌, `n_ok`에 받침 'ㅅ'을 넣음, `n_quiet`에 받침 'ㄴ'을 넣음, 명세에서 사이시옷 원칙과 허용의 받침을 맞바꿈, 사이시옷 뒤 된소리를 뺌, 어미 첫소리에 'ㅂ'을 넣음, 제29항 모음에서 'ㅛ'를 'ㅜ'로 바꿈, `sai-nasal` 계산의 'ㅁ'을 'ㅂ'으로 바꿈, `sai-table`의 깻잎 표시를 0으로 바꿈, 표시 목록이 짧을 때의 기본 표시를 1로 바꿈(`said-marked-plain`).
 

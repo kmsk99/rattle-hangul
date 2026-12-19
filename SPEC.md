@@ -136,6 +136,9 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     `mclean_text` 는 한 자리 정리의 예외 술어를 어절의 모든 자리로 넓힌 것(자음 앞 `stem_differs`, 모음 앞 자모 이름 종류 0 이고
     `nl_hard` 갈래가 아님, 어말 받침 'ㅎ' 아님). 실제 낱말의 표시가 `es_marks_text` 와 같으면 es-hangul 은 규정대로 읽는다.
     `es_mark` 의 `n_ok` 갈래 표시를 0 으로, 자음 앞 표시를 0 으로 바꾸거나, 조건에서 `nl_hard` 를 허용하거나 어말 'ㅎ' 조건을 빼면 빌드가 거부한다.
+  - 'ㄴ' 첨가 셋째 갈래 (`proofs/StandardNlHard.antt`). `nl_hard-no-mark`: `inserts_n` 이면서 `n_ok`·`n_quiet` 가 아닌 자리에서
+    es-hangul 의 (받침, 첫소리) 는 표시 0~4 어느 것의 규정 결과와도 같지 않다(`same_out … ≡ false`, 값으로는 `nl_hard-differs`).
+    경음화 2 × 받침 28 × 뒤 모음 21 × 앞 모음 21 × 뒤 받침 28 을 계산했다. `nl_hard` 에서 `n_ok`·`n_quiet` 조건을 빼면 빌드가 거부한다.
 - **증명 안 됨**: 금액 읽기(`amount_to_hangul`)와 `hangul_number` 의 관계(`specs/Number.antt` 의 증명 목표 3). 실행 파일 바이트에 대한 정리도 아직 없다 —
   정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
