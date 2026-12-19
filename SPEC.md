@@ -89,7 +89,7 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     `n < 10^20 → m < 10^20 → hangul_mixed n s ≡ hangul_mixed m s → n ≡ m`. 같은 방법으로 아라비아 숫자·쉼표·만억조경을
     되읽는 `parse_mixed` 를 만들고 `parse_mixed (hangul_mixed n s) ≡ n` 을 보였다. 되읽기의 자릿수 곱을 10 에서 9 로 바꾸거나
     한계를 10^21 로 넓히면 빌드가 거부한다.
-  - 음절 번호 `compose-index`·`compose-injective` (`proofs/Roundtrip.antt`): `a < 19 → b < 21 → t < 28 →`
+  - 음절 번호 `compose-index` (`proofs/Roundtrip.antt`, 전부터 있던 것)·`compose-injective` (`proofs/SyllableIndex.antt`, 새것): `a < 19 → b < 21 → t < 28 →`
     `cho_index (compose a b t) ≡ a` 등. `decompose` 의 계약(indices)이 이 세 함수이므로 곧 `decompose (compose a b t) ≡ (a, b, t)`,
     그리고 `compose a b t ≡ compose a2 b2 t2 → (a, b, t) ≡ (a2, b2, t2)`. 범위를 t < 29 로 넓히면 빌드가 거부한다.
 - **국립국어원 규정과의 정리** (`proofs/Standard.antt`, 규정 명세는 `specs/Standard/`, 자세한 것은 `STANDARDS.md`):

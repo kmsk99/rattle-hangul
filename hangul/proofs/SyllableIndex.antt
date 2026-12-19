@@ -1,0 +1,15 @@
+-- 음절 번호의 정리: compose 로 만든 음절은 decompose 하면 같은 번호로 돌아오고, compose 는 단사다.
+
+from RattleGenerated.Prelude use ℕ, ◌<◌
+from std.Path use refl, sym, ap, ◌∙◌, ◌≡◌
+from Rattle.hangul.specs.Syllable use compose, cho_index, jung_index, jong_index
+from Rattle.hangul.crate.proofs.Roundtrip use compose-index
+
+-- 음절 번호로 만든 음절은 다시 같은 번호로 나뉜다. decompose 의 계약(indices)이 cho_index·jung_index·jong_index 이므로
+-- Roundtrip 의 compose-index 가 곧 decompose (compose a b t) ≡ (a, b, t) 다. 그래서 compose 는 단사다.
+pub compose-injective : (a b t a2 b2 t2 : ℕ) → a < 19 → b < 21 → t < 28 → a2 < 19 → b2 < 21 → t2 < 28
+    → compose a b t ≡ compose a2 b2 t2 → (a ≡ a2) × (b ≡ b2) × (t ≡ t2)
+compose-injective a b t a2 b2 t2 ha hb ht ha2 hb2 ht2 e =
+  let x = compose-index a b t ha hb ht in
+  let y = compose-index a2 b2 t2 ha2 hb2 ht2 in
+  (sym x.1 ∙ ap cho_index e ∙ y.1, sym x.2 ∙ ap jung_index e ∙ y.2, sym x.3 ∙ ap jong_index e ∙ y.3)
