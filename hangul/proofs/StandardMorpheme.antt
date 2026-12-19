@@ -333,7 +333,8 @@ stem24 t l = stem_coda t && ending_onset l
 abbrev pub d11 : ℕ → ℕ → Bool
 d11 t l = eqb t 9 && eqb l 0
 
--- [차이 D25ㅂ] 'ㄼ' + 'ㅂ' 을 된소리로 낸다 (제25항의 어미 첫소리는 'ㄱ, ㄷ, ㅅ, ㅈ').
+-- [차이 D25ㅂ] 'ㄼ' + 'ㅂ' 을 된소리로 낸다 (제25항의 어미 첫소리는 'ㄱ, ㄷ, ㅅ, ㅈ'). 형태소와 상관없는 차이다:
+-- 표시 0 으로도 다르다 (여덟보다 es-hangul [여덜뽀다], 규정 [여덜보다]). es-hangul 의 제23항 경로(된소리 받침의 'ㄹㅂ')에서 온다.
 abbrev pub d25b : Bool → ℕ → ℕ → ℕ → Bool
 d25b hard t l t2 = hard && (eqb t 11 && (eqb l 7 && not (is_double t2)))
 

@@ -302,7 +302,8 @@ norm_tenses t l =
 abbrev pub d23 : Bool → ℕ → ℕ → ℕ → Bool
 d23 hard t l t2 = hard && (norm_tenses t l && is_double t2)
 
--- [차이 D24] es-hangul 은 받침 ㄴ ㄵ ㅁ ㄻ ㄾ 뒤 ㄱ ㄷ ㅅ ㅈ, ㄼ 뒤 ㄱ ㄷ ㅂ ㅅ ㅈ 을 늘 된소리로 낸다
+-- [차이 D24] es-hangul 은 받침 ㄴ ㄵ ㅁ ㄻ ㄾ 뒤 ㄱ ㄷ ㅅ ㅈ, ㄼ 뒤 ㄱ ㄷ ㅂ ㅅ ㅈ 을 늘 된소리로 낸다.
+-- 이 가운데 ㄼ + ㅂ 은 형태소와 상관없는 차이다 (StandardMorpheme 의 D25ㅂ). 나머지는 형태소를 알아야 정해진다.
 -- (제24·25항은 용언 어간 + 어미일 때만). 감기[감기](제21항의 예) → [감끼], 안기다[안기다](제24항 다만) → [안끼다]
 abbrev pub d24 : Bool → ℕ → ℕ → ℕ → Bool
 d24 hard t l t2 =
