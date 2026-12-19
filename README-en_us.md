@@ -59,6 +59,7 @@ The same build checks theorems that relate the specs to each other ([`Roundtrip.
 - **Split–compose round trip**: for every non-empty string `s` of complete syllables, `assemble(disassemble(s)) = Some(s)`. The empty string gives `None`, as in es-hangul.
 - **Dubeolsik round trip**: for every string `s` of complete syllables, including the empty one, `qwerty_to_hangul(hangul_to_qwerty(s)) = Some(s)`. Hangul typed on Dubeolsik comes back as the same text.
 - **Number reading is injective**: with the spacing flag fixed, `number_to_hangul` reads different numbers below 10^20 (all of `u64`) as different text. The proof builds a function that reads the text back into the number. The same method proves `number_to_hangul_mixed` (the 1,234만 5,678 form with Arabic digits) injective as well ([`NumberMixed.antt`](hangul/proofs/NumberMixed.antt)).
+- **Amount reading**: for positive integers below 10^20, `amount_to_hangul` equals `number_to_hangul` with a leading '일' added (1000 → 일천). The exception is a bug in es-hangul's amountToHangul, copied here: when a group other than the first is of the form 1000, 1100, 1010, 10 …, it drops that group's 만/억/조 (110000000 → 일억천). The theorem excludes exactly that case, and outside it amount reading is proved injective. Because of the bug it is not injective overall, and a proved example shows this (10000001101010 and 10011010100000 both read 일십조백십천십, [`NumberAmount.antt`](hangul/proofs/NumberAmount.antt)).
 - **Syllable indices**: a syllable built by `compose` from in-range initial, medial and final indices `decompose`s back to the same indices, so `compose` is injective.
 
 The official rules of the National Institute of Korean Language are also written down, article by article, as a second spec ([`specs/Standard/`](hangul/specs/Standard/)). Theorems show where es-hangul's behaviour agrees with them; where it does not, [STANDARDS.md](STANDARDS.md) (Korean) lists the article and an example.
@@ -71,7 +72,7 @@ The official rules of the National Institute of Korean Language are also written
 
 Not proved yet:
 
-- Theorems about amount reading (`amount_to_hangul`).
+- Amount reading for decimal parts and integer parts of 10^20 or more.
 - Round trips for text with standalone jamo. They do not hold: `ㅗㅏ` becomes `ㅘ`.
 - I/O-level theorems about the executable. For the comparison CLI, only the function that builds one output line (`cli/src/line.rt`) is proved equal to its spec; line reading, UTF-8 conversion, number parsing and output are outside the proof.
 - The pronunciation spec follows es-hangul's rule pipeline, so "behaves as specified" does not by itself mean "follows the official standard pronunciation rules". The proved agreement with the official rules, and the known differences, are in [STANDARDS.md](STANDARDS.md).

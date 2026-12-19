@@ -89,6 +89,17 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     `n < 10^20 → m < 10^20 → hangul_mixed n s ≡ hangul_mixed m s → n ≡ m`. 같은 방법으로 아라비아 숫자·쉼표·만억조경을
     되읽는 `parse_mixed` 를 만들고 `parse_mixed (hangul_mixed n s) ≡ n` 을 보였다. 되읽기의 자릿수 곱을 10 에서 9 로 바꾸거나
     한계를 10^21 로 넓히면 빌드가 거부한다.
+  - 금액 읽기 `amount-number`·`amount-injective` (`proofs/NumberAmount.antt`): `amount_to_hangul` 의 계약 `amount_words` 에 대해,
+    `0 < n → n < 10^20 → drops n ≡ false → amount_words (dec20 n) ≡ Some (fix (hangul_number n false))`.
+    `dec20 n` 은 n 을 앞 0 을 채운 스무 자리 ASCII 숫자로 쓴 글, `fix` 는 읽은 글이 십·백·천으로 시작하면 앞에 '일' 을 붙인다
+    (1000 → 일천). `drops n` 은 맨 앞이 아닌 만·억·조 묶음이 0 이 아니고, 끝자리가 0 이며, 나머지 자리가 모두 0 또는 1 인 경우
+    (1000·1100·1010·10 …)다. 이때 es-hangul 의 amountToHangul 은 그 묶음의 단위를 빠뜨린다:
+    `amount-drop-witness` 110000000 → 일억천 (숫자 읽기는 일억천만). 그 결과 금액 읽기는 단사가 아니다:
+    `amount-collision` 10000001101010 과 10011010100000 이 둘 다 일십조백십천십. `drops` 가 거짓인 수끼리는
+    `amount-injective` 로 단사다. 파이썬 미러로 n < 10^20 의 29만여 수를 대조해 `drops` 가 정확히 어긋나는 수만 고른다는 것을
+    먼저 확인했고(어긋나는데 `drops` 가 거짓인 수 0, `drops` 인데 맞는 수 0), es-hangul 실물로 두 예를 확인했다.
+    `drops` 에서 천의 자리 조건을 1 에서 0 으로 좁히거나 `fix` 의 '일' 을 다른 글자로 바꾸면 빌드가 거부한다.
+    0..9999 묶음은 계산으로, 다섯 묶음을 잇는 것은 맨 앞 묶음의 자리(10^16·10^12·10^8·10^4·1)로 나눈 다섯 경우로.
   - 음절 번호 `compose-index` (`proofs/Roundtrip.antt`, 전부터 있던 것)·`compose-injective` (`proofs/SyllableIndex.antt`, 새것): `a < 19 → b < 21 → t < 28 →`
     `cho_index (compose a b t) ≡ a` 등. `decompose` 의 계약(indices)이 이 세 함수이므로 곧 `decompose (compose a b t) ≡ (a, b, t)`,
     그리고 `compose a b t ≡ compose a2 b2 t2 → (a, b, t) ≡ (a2, b2, t2)`. 범위를 t < 29 로 넓히면 빌드가 거부한다.
@@ -150,7 +161,7 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
   **이것은 입출력 수준 정리보다 약하다**: `cli/src/main.rt`(Rust 방언)의 줄 나누기, UTF-8 해석, `str::parse::<u64>`,
   코드포인트 → UTF-8 출력(`char::from_u32`, 실패 시 U+FFFD — 증명된 함수가 만드는 값에서 일어나는지는 증명하지 않았다), `writeln!` 은 증명 밖이다.
   syscall 기록에 대한 `ensures io` 정리는 시도하지 않았다. 이 부분은 아래 실제 바이너리 대조로만 확인한다.
-- **증명 안 됨**: 금액 읽기(`amount_to_hangul`)와 `hangul_number` 의 관계(`specs/Number.antt` 의 증명 목표 3). 실행 파일의 입출력(바이트) 수준 정리.
+- **증명 안 됨**: 금액 읽기의 소수부와 80자리까지의 긴 정수부(위 정리는 정수 10^20 미만만). 실행 파일의 입출력(바이트) 수준 정리.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
   곧 "표준 발음법대로"를 뜻하지 않는다. 규정과 같다고 증명된 범위와 다른 곳은 `STANDARDS.md`.
 
@@ -183,6 +194,9 @@ assemble·removeLastCharacter·getJungseong·getJongseong·keyboard 3종·발음
 
 - getChoseong 의 NFD 정규화: U+2000·U+2001 → U+2002·U+2003.
 - amountToHangul(1000) = "일천" 이지만 numberToHangul(1000) = "천".
+- amountToHangul 의 단위 빠짐: 맨 앞이 아닌 묶음이 1000·1100·1010·10 꼴(끝자리 0, 나머지 0 또는 1)이면 그 묶음의 만·억·조를 빠뜨린다.
+  110000000 → "일억천"(numberToHangul 은 "일억천만"), 10000001101010 과 10011010100000 → 둘 다 "일십조백십천십".
+  원본에 알릴 거리다. 정리 `amount-number` 의 조건 `drops` 가 정확히 이 경우다.
 - 발음 규칙 16항(자모 이름)이 음절 번호를 글자 위치(UTF-16)로 써서 음절 쌍을 찾는다. 앞에 한글이 아닌 글자가 있으면 비교 위치가
   어긋난다: `"디귿"각이` 는 es-hangul 이 `Invalid hangul Characters: undefined…` 를 던지고(이 구현은 `None`), `(디귿이)` 는
   `(디그지)` 가 된다(본래 [디그시]). 이 구현도 같은 위치 계산을 그대로 옮겼다(`combined_kind`, 미러로 두 예 확인).

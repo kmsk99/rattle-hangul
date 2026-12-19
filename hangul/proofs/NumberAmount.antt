@@ -1,0 +1,587 @@
+-- 금액 읽기(amount_to_hangul, 명세 amount_words)와 숫자 읽기(number_to_hangul, 명세 hangul_number)의 관계.
+-- specs/Number.antt 의 증명 목표 3.
+--
+-- 정리 amount-number: 1 ≤ n < 10^20 이고 drops n 이 아니면, n 을 스무 자리로(앞을 0 으로 채워) 쓴 글을 금액으로 읽은
+-- 것은 숫자 읽기에 fix 를 씌운 것과 같다. fix 는 맨 앞이 십·백·천이면 '일' 을 하나 붙인다 (금액 읽기는 맨 앞 1 을
+-- 일천·일백·일십으로 읽는다). amountToHangul 은 앞의 0 을 버리므로 스무 자리 글은 보통의 십진 표기와 같게 읽힌다.
+--
+-- drops n 은 es-hangul amountToHangul 의 단위 빠짐이다: 맨 앞 묶음이 아닌 네 자리 묶음(만·억·조 자리)이 0 이 아니고,
+-- 일의 자리가 0 이며, 나머지 자리가 0 이나 1 뿐이면(1000, 1100, 1010, 10, …) 그 묶음의 단위를 읽지 않는다.
+-- 예: 110000000 은 일억천만이어야 하는데 일억천. 그래서 서로 다른 금액이 같은 글이 된다
+-- (amount-collision: 10000001101010 과 10011010100000 이 둘 다 일십조백십천십). 이것은 es-hangul 2.4.0 의 동작이고,
+-- 이 라이브러리도 일부러 똑같이 한다(명세가 es-hangul 을 옮긴 것). drops 는 그 자리를 정확히 가린다(파이썬 대조).
+--
+-- 따름정리 amount-injective: drops 가 아닌 두 수의 금액 읽기가 같으면 두 수는 같다 (hangul_number-injective 를 쓴다).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    inl, inr, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌, ◌≤◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from native.List use get_or
+from native.Bool use all_below, of_all_below
+from Rattle.hangul.specs.Number use
+    numbers, cardinals, unit_word, join, group_words, piece, pieces, groups_text, hangul_number, yeong,
+    say, amount_step, amount_front, amount_int, amount_text, amount_words, before_dot, after_dot, strip_leading,
+    strip_trailing, is_single_zero, int_digits, dec_raw, is_digit, dec_words
+from Rattle.hangul.specs.Pronunciation use list_eqb
+from Rattle.hangul.crate.proofs.NumberRead use read, read_step, parse_number, digit_value, card_value, flat,
+    flat-append, flat-pieces, parse-hangul_number, hangul_number-injective
+from Rattle.hangul.crate.proofs.Standard use cases_lt
+from native.List use length-append
+
+-- ── 맨 앞 '일' ─────────────────────────────────────────────────────────
+
+abbrev pub is_card : ℕ → Bool
+is_card c = eqb c 49901 || (eqb c 48177 || eqb c 52380)
+
+abbrev pub fix : List ℕ → List ℕ
+fix [] = []
+fix (c ∷ rest) = cond (is_card c) (51068 ∷ (c ∷ rest)) (c ∷ rest)
+
+-- ── 단위 빠짐 ─────────────────────────────────────────────────────────
+
+abbrev pub bad : ℕ → Bool
+bad g = not (eqb g 0) && (eqb (g % 10) 0 && (leb (g / 1000) 1 && (leb (g / 100 % 10) 1 && leb (g / 10 % 10) 1)))
+
+abbrev pub drops : ℕ → Bool
+drops n =
+  (leb 100000000 n && bad (n / 10000 % 10000))
+  || ((leb 1000000000000 n && bad (n / 100000000 % 10000)) || (leb 10000000000000000 n && bad (n / 1000000000000 % 10000)))
+
+-- ── 스무 자리 ─────────────────────────────────────────────────────────
+
+abbrev pub grp4 : ℕ → List ℕ
+grp4 g = [ g / 1000, g / 100 % 10, g / 10 % 10, g % 10 ]
+
+abbrev pub pad20 : ℕ → List ℕ
+pad20 n =
+  grp4 (n / 10000000000000000) ++ (grp4 (n / 1000000000000 % 10000) ++ (grp4 (n / 100000000 % 10000)
+  ++ (grp4 (n / 10000 % 10000) ++ grp4 (n % 10000))))
+
+abbrev pub ascii : List ℕ → List ℕ
+ascii [] = []
+ascii (d ∷ rest) = (48 + d) ∷ ascii rest
+
+-- n 을 앞을 0 으로 채운 스무 자리 십진 글로
+abbrev pub dec20 : ℕ → List ℕ
+dec20 n = ascii (pad20 n)
+
+-- ── amount_int 를 고른 걸음으로 ────────────────────────────────────────
+
+-- 자리 = 뒤에 남은 숫자 수 + m. (출력, 다음 pronun, 다음 first)
+abbrev pub arun : ℕ → Bool → Bool → List ℕ → List ℕ × Bool × Bool
+arun m pr fi [] = ([], pr, fi)
+arun m pr fi (d ∷ rest) =
+  (amount_step pr fi d (length rest + m)
+     ++ (arun m ((say fi d (length rest + m) || pr) && not (eqb ((length rest + m) % 4) 0)) false rest).0,
+   (arun m ((say fi d (length rest + m) || pr) && not (eqb ((length rest + m) % 4) 0)) false rest).1,
+   (arun m ((say fi d (length rest + m) || pr) && not (eqb ((length rest + m) % 4) 0)) false rest).2)
+
+pub front-arun : (pr fi : Bool) (xs : List ℕ) → amount_front pr fi xs ≡ (arun 1 pr fi xs).0
+front-arun pr fi [] = refl
+front-arun pr fi (d ∷ rest) =
+  let e : suc (length rest) ≡ length rest + 1 = grind in
+  let ih = front-arun ((say fi d (length rest + 1) || pr) && not (eqb ((length rest + 1) % 4) 0)) false rest in
+  grind_qf (e, ih)
+
+pub arun-append : (m : ℕ) (pr fi : Bool) (xs ys : List ℕ)
+    → arun m pr fi (xs ++ ys)
+      ≡ ((arun (length ys + m) pr fi xs).0 ++ (arun m (arun (length ys + m) pr fi xs).1 (arun (length ys + m) pr fi xs).2 ys).0,
+         (arun m (arun (length ys + m) pr fi xs).1 (arun (length ys + m) pr fi xs).2 ys).1,
+         (arun m (arun (length ys + m) pr fi xs).1 (arun (length ys + m) pr fi xs).2 ys).2)
+arun-append m pr fi [] ys = grind_qf
+arun-append m pr fi (d ∷ rest) ys =
+  let pl : length (rest ++ ys) + m ≡ length rest + (length ys + m) = grind (length-append rest ys) in
+  let p2 = (say fi d (length rest + (length ys + m)) || pr) && not (eqb ((length rest + (length ys + m)) % 4) 0) in
+  let ih = arun-append m p2 false rest ys in
+  let a = append_assoc (amount_step pr fi d (length rest + (length ys + m))) (arun (length ys + m) p2 false rest).0
+    (arun m (arun (length ys + m) p2 false rest).1 (arun (length ys + m) p2 false rest).2 ys).0 in
+  grind_qf (pl, ih, a)
+
+pub step-zero : (pr fi : Bool) (z : ℕ) → amount_step pr fi z 0 ≡ get_or numbers z []
+step-zero pr fi z = elim (cases_lt z 1) [
+    inl h ↦ let e : z ≡ 0 = grind in grind_qf e
+  | inr h ↦ grind_qf h
+  ]
+
+pub init-last : (x : ℕ) (xs : List ℕ) → take (length xs) (x ∷ xs) ++ [ get_or (x ∷ xs) (length xs) 0 ] ≡ x ∷ xs
+init-last x [] = refl
+init-last x (y ∷ ys) = grind_qf (init-last y ys)
+
+pub int-arun : (d : ℕ) (rest : List ℕ) → amount_int (d ∷ rest) ≡ (arun 0 true true (d ∷ rest)).0
+int-arun d rest =
+  let xs = take (length rest) (d ∷ rest) in
+  let z = get_or (d ∷ rest) (length rest) 0 in
+  let sp = arun-append 0 true true xs [ z ] in
+  let f = front-arun true true xs in
+  let s0 = step-zero (arun 1 true true xs).1 (arun 1 true true xs).2 z in
+  let il = init-last d rest in
+  let r : (arun 0 true true (xs ++ [ z ])).0 ≡ amount_front true true xs ++ get_or numbers z [] = grind_qf (sp, f, s0) in
+  let df : amount_int (d ∷ rest) ≡ amount_front true true xs ++ get_or numbers z [] = refl in
+  df ∙ sym r ∙ ap (λ l. (arun 0 true true l).0) il
+
+-- ── 네 자리 묶음: 단위를 겉으로 ────────────────────────────────────────
+
+abbrev pub ustep : List ℕ → Bool → Bool → ℕ → ℕ → List ℕ
+ustep u pr fi d j =
+  cond (say fi d j) (get_or numbers d []) []
+  ++ (cond ((say fi d j || pr) && eqb j 0) u [] ++ cond (not (eqb d 0) && not (eqb j 0)) (get_or cardinals j []) [])
+
+abbrev pub urun : List ℕ → Bool → Bool → List ℕ → List ℕ × Bool × Bool
+urun u pr fi [] = ([], pr, fi)
+urun u pr fi (d ∷ rest) =
+  (ustep u pr fi d (length rest) ++ (urun u ((say fi d (length rest) || pr) && not (eqb (length rest) 0)) false rest).0,
+   (urun u ((say fi d (length rest) || pr) && not (eqb (length rest) 0)) false rest).1,
+   (urun u ((say fi d (length rest) || pr) && not (eqb (length rest) 0)) false rest).2)
+
+pub step-k : (pr fi : Bool) (d j k : ℕ) → j < 4 → amount_step pr fi d (j + 4 * k) ≡ ustep (unit_word k) pr fi d j
+step-k pr fi d j k hj = elim (cases_lt j 1) [
+    inl h0 ↦ let e : j ≡ 0 = grind in let a : (j + 4 * k) % 4 ≡ 0 = grind in let b : (j + 4 * k) / 4 ≡ k = grind in
+      grind_qf (e, a, b)
+  | inr h1 ↦ let a : (j + 4 * k) % 4 ≡ j = grind in grind_qf (a, h1, hj)
+  ]
+
+pub arun-urun : (k : ℕ) (pr fi : Bool) (ds : List ℕ) → length ds ≤ 4 → arun (4 * k) pr fi ds ≡ urun (unit_word k) pr fi ds
+arun-urun k pr fi [] h = refl
+arun-urun k pr fi (d ∷ rest) h =
+  let hj : length rest < 4 = grind in
+  let a : (length rest + 4 * k) % 4 ≡ length rest = grind in
+  let sa : say fi d (length rest + 4 * k) ≡ say fi d (length rest) = grind_qf a in
+  let st = step-k pr fi d (length rest) k hj in
+  let p2 = (say fi d (length rest) || pr) && not (eqb (length rest) 0) in
+  let pe : ((say fi d (length rest + 4 * k) || pr) && not (eqb ((length rest + 4 * k) % 4) 0)) ≡ p2 = grind_qf (a, sa) in
+  let ih = arun-urun k p2 false rest grind in
+  grind_qf (st, pe, ih)
+
+-- 단위가 들어가는지
+abbrev pub uemit : Bool → Bool → List ℕ → Bool
+uemit pr fi [] = false
+uemit pr fi (d ∷ []) = say fi d 0 || pr
+uemit pr fi (d ∷ (e ∷ rest)) = uemit ((say fi d (length (e ∷ rest)) || pr) && not (eqb (length (e ∷ rest)) 0)) false (e ∷ rest)
+
+pub urun-split : (u : List ℕ) (pr fi : Bool) (ds : List ℕ)
+    → urun u pr fi ds ≡ ((urun [] pr fi ds).0 ++ cond (uemit pr fi ds) u [], (urun [] pr fi ds).1, (urun [] pr fi ds).2)
+urun-split u pr fi [] = refl
+urun-split u pr fi (d ∷ []) = grind_qf (append-nil u)
+urun-split u pr fi (d ∷ (e ∷ rest)) =
+  let p2 = (say fi d (length (e ∷ rest)) || pr) && not (eqb (length (e ∷ rest)) 0) in
+  let ih = urun-split u p2 false (e ∷ rest) in
+  let s : ustep u pr fi d (length (e ∷ rest)) ≡ ustep [] pr fi d (length (e ∷ rest)) = grind_qf in
+  let a = append_assoc (ustep [] pr fi d (length (e ∷ rest))) (urun [] p2 false (e ∷ rest)).0 (cond (uemit p2 false (e ∷ rest)) u []) in
+  grind_qf (ih, s, a)
+
+-- ── 묶음 하나 (0..9999) 는 계산으로 ───────────────────────────────────
+
+abbrev pub lead_ok : ℕ → Bool
+lead_ok g =
+  eqb g 0
+  || (list_eqb (urun [] true true (strip_leading (grp4 g))).0 (fix (group_words g))
+      && (uemit true true (strip_leading (grp4 g))
+      && (not (urun [] true true (strip_leading (grp4 g))).1 && (not (urun [] true true (strip_leading (grp4 g))).2
+      && (not (eqb (length (group_words g)) 0) && (not (is_single_zero (strip_leading (grp4 g)))
+      && not (eqb (length (strip_leading (grp4 g))) 0)))))))
+
+abbrev pub mid_ok : ℕ → Bool
+mid_ok g =
+  list_eqb (urun [] false false (grp4 g)).0 (cond (eqb g 0) [] (group_words g))
+  && (not (urun [] false false (grp4 g)).1 && not (urun [] false false (grp4 g)).2)
+
+abbrev pub emit_ok : ℕ → Bool
+emit_ok g = bad g || (uemit false false (grp4 g) && not (eqb g 0) || (not (uemit false false (grp4 g)) && eqb g 0))
+
+pub lead-all : (g : ℕ) → g < 10000 → lead_ok g ≡ true
+lead-all = of_all_below 10000 lead_ok refl
+
+pub mid-all : (g : ℕ) → g < 10000 → mid_ok g ≡ true
+mid-all = of_all_below 10000 mid_ok refl
+
+pub emit-all : (g : ℕ) → g < 10000 → emit_ok g ≡ true
+emit-all = of_all_below 10000 emit_ok refl
+
+pub list_eqb-eq : (a b : List ℕ) → list_eqb a b ≡ true → a ≡ b
+list_eqb-eq [] [] h = refl
+list_eqb-eq [] (_ ∷ _) h = grind_qf
+list_eqb-eq (_ ∷ _) [] h = grind_qf
+list_eqb-eq (x ∷ xs) (y ∷ ys) h =
+  let e : x ≡ y = grind_qf in
+  let t = list_eqb-eq xs ys grind_qf in
+  grind_qf (e, t)
+
+pub fix-app-case : (c : ℕ) (r ys : List ℕ) (b : Bool) → is_card c ≡ b → fix ((c ∷ r) ++ ys) ≡ fix (c ∷ r) ++ ys
+fix-app-case c r ys true h = grind_qf h
+fix-app-case c r ys false h = grind_qf h
+
+pub fix-app : (xs ys : List ℕ) → not (eqb (length xs) 0) ≡ true → fix (xs ++ ys) ≡ fix xs ++ ys
+fix-app [] ys h = grind_qf
+fix-app (c ∷ r) ys h = fix-app-case c r ys (is_card c) refl
+
+-- ── 묶음 결과 ─────────────────────────────────────────────────────────
+
+pub piece-flat-case : (g k : ℕ) (b : Bool) → eqb g 0 ≡ b
+    → flat (piece false g k) ≡ cond b [] (group_words g ++ unit_word k)
+piece-flat-case g k true h = grind_qf h
+piece-flat-case g k false h = grind_qf (h, append-nil (group_words g ++ unit_word k))
+
+pub piece-flat : (g k : ℕ) → flat (piece false g k) ≡ cond (eqb g 0) [] (group_words g ++ unit_word k)
+piece-flat g k = piece-flat-case g k (eqb g 0) refl
+
+pub lead-group : (u : List ℕ) (g : ℕ) → g < 10000 → not (eqb g 0) ≡ true
+    → urun u true true (strip_leading (grp4 g)) ≡ (fix (group_words g) ++ u, false, false)
+lead-group u g hg hz =
+  let ok = lead-all g hg in
+  let sp = urun-split u true true (strip_leading (grp4 g)) in
+  let hl : list_eqb (urun [] true true (strip_leading (grp4 g))).0 (fix (group_words g)) ≡ true = grind_qf (ok, hz) in
+  let w = list_eqb-eq (urun [] true true (strip_leading (grp4 g))).0 (fix (group_words g)) hl in
+  let he : uemit true true (strip_leading (grp4 g)) ≡ true = grind_qf (ok, hz) in
+  let h1 : (urun [] true true (strip_leading (grp4 g))).1 ≡ false = grind_qf (ok, hz) in
+  let h2 : (urun [] true true (strip_leading (grp4 g))).2 ≡ false = grind_qf (ok, hz) in
+  grind_qf (sp, w, he, h1, h2)
+
+pub mid-words : (g : ℕ) → g < 10000
+    → urun [] false false (grp4 g) ≡ (cond (eqb g 0) [] (group_words g), false, false)
+mid-words g hg =
+  let ok = mid-all g hg in
+  let hl : list_eqb (urun [] false false (grp4 g)).0 (cond (eqb g 0) [] (group_words g)) ≡ true = grind_qf ok in
+  let w = list_eqb-eq (urun [] false false (grp4 g)).0 (cond (eqb g 0) [] (group_words g)) hl in
+  let h1 : (urun [] false false (grp4 g)).1 ≡ false = grind_qf ok in
+  let h2 : (urun [] false false (grp4 g)).2 ≡ false = grind_qf ok in
+  grind_qf (w, h1, h2)
+
+pub mid-group-case : (u : List ℕ) (g : ℕ) (b : Bool) → eqb g 0 ≡ b → g < 10000 → bad g ≡ false
+    → urun u false false (grp4 g) ≡ (cond b [] (group_words g ++ u), false, false)
+mid-group-case u g true hb hg hd =
+  let sp = urun-split u false false (grp4 g) in
+  let mw = mid-words g hg in
+  let ok = emit-all g hg in
+  let he : uemit false false (grp4 g) ≡ false = grind_qf (ok, hb, hd) in
+  grind_qf (sp, mw, he, hb)
+mid-group-case u g false hb hg hd =
+  let sp = urun-split u false false (grp4 g) in
+  let mw = mid-words g hg in
+  let ok = emit-all g hg in
+  let he : uemit false false (grp4 g) ≡ true = grind_qf (ok, hb, hd) in
+  grind_qf (sp, mw, he, hb)
+
+pub mid-group : (u : List ℕ) (g : ℕ) → g < 10000 → bad g ≡ false
+    → urun u false false (grp4 g) ≡ (cond (eqb g 0) [] (group_words g ++ u), false, false)
+mid-group u g hg hd = mid-group-case u g (eqb g 0) refl hg hd
+
+-- ── 목록 ──────────────────────────────────────────────────────────────
+
+pub strip-len : (xs : List ℕ) → length (strip_leading xs) ≤ length xs
+strip-len [] = grind
+strip-len (d ∷ r) = grind_qf (strip-len r)
+
+pub strip-app-case : (d : ℕ) (r ys : List ℕ) (b : Bool) → eqb d 0 ≡ b
+    → not (eqb (length (strip_leading (d ∷ r))) 0) ≡ true
+    → (not (eqb (length (strip_leading r)) 0) ≡ true → strip_leading (r ++ ys) ≡ strip_leading r ++ ys)
+    → strip_leading ((d ∷ r) ++ ys) ≡ strip_leading (d ∷ r) ++ ys
+strip-app-case d r ys true hb h ih =
+  let h2 : not (eqb (length (strip_leading r)) 0) ≡ true = grind_qf (hb, h) in
+  grind_qf (hb, ih h2)
+strip-app-case d r ys false hb h ih = grind_qf hb
+
+pub strip-app : (xs ys : List ℕ) → not (eqb (length (strip_leading xs)) 0) ≡ true
+    → strip_leading (xs ++ ys) ≡ strip_leading xs ++ ys
+strip-app [] ys h = grind_qf
+strip-app (d ∷ r) ys h = strip-app-case d r ys (eqb d 0) refl h (strip-app r ys)
+
+pub int-arun-ne : (ds : List ℕ) → not (eqb (length ds) 0) ≡ true → amount_int ds ≡ (arun 0 true true ds).0
+int-arun-ne [] h = grind_qf
+int-arun-ne (d ∷ r) h = int-arun d r
+
+-- ── 묶음을 잇기 ───────────────────────────────────────────────────────
+
+-- 맨 앞 묶음 g (0 이 아님) 뒤에 묶음 k 개 분량의 숫자 T
+pub lead-at : (k g : ℕ) (T : List ℕ) → length T ≡ 4 * k → g < 10000 → not (eqb g 0) ≡ true
+    → amount_int (strip_leading (grp4 g ++ T)) ≡ fix (flat (piece false g k) ++ (arun 0 false false T).0)
+lead-at k g T hT hg hz =
+  let ok = lead-all g hg in
+  let L = strip_leading (grp4 g) in
+  let X = (arun 0 false false T).0 in
+  let hne : not (eqb (length L) 0) ≡ true = grind_qf (ok, hz) in
+  let sa = strip-app (grp4 g) T hne in
+  let hne2 : not (eqb (length (L ++ T)) 0) ≡ true = grind_qf (hne, length-append L T) in
+  let ia = int-arun-ne (L ++ T) hne2 in
+  let ap1 = arun-append 0 true true L T in
+  let hl4 : length L ≤ 4 = grind_qf (strip-len (grp4 g)) in
+  let au = arun-urun k true true L hl4 in
+  let lg = lead-group (unit_word k) g hg hz in
+  let e0 : length T + 0 ≡ 4 * k = grind hT in
+  let al : arun (length T + 0) true true L ≡ (fix (group_words g) ++ unit_word k, false, false) =
+    ap (λ m. arun m true true L) e0 ∙ au ∙ lg in
+  let lhs : amount_int (strip_leading (grp4 g ++ T)) ≡ (fix (group_words g) ++ unit_word k) ++ X =
+    ap amount_int sa ∙ ia ∙ ap (λ x. x.0) ap1 ∙ grind_qf al in
+  let pf : flat (piece false g k) ≡ group_words g ++ unit_word k = piece-flat g k ∙ grind_qf hz in
+  let hgw : not (eqb (length (group_words g)) 0) ≡ true = grind_qf (ok, hz) in
+  let hgw2 : not (eqb (length (group_words g ++ unit_word k)) 0) ≡ true =
+    grind_qf (hgw, length-append (group_words g) (unit_word k)) in
+  let f1 = fix-app (group_words g ++ unit_word k) X hgw2 in
+  let f2 = fix-app (group_words g) (unit_word k) hgw in
+  let rhs : fix (flat (piece false g k) ++ X) ≡ (fix (group_words g) ++ unit_word k) ++ X =
+    ap (λ l. fix (l ++ X)) pf ∙ f1 ∙ ap (λ l. l ++ X) f2 in
+  lhs ∙ sym rhs
+
+-- 맨 앞이 아닌 묶음 g 뒤에 묶음 k 개 분량의 숫자 T
+pub mid-cons : (k g : ℕ) (T : List ℕ) → length T ≡ 4 * k → g < 10000 → bad g ≡ false
+    → (arun 0 false false (grp4 g ++ T)).0 ≡ flat (piece false g k) ++ (arun 0 false false T).0
+mid-cons k g T hT hg hb =
+  let ap1 = arun-append 0 false false (grp4 g) T in
+  let e0 : length T + 0 ≡ 4 * k = grind hT in
+  let au = arun-urun k false false (grp4 g) grind in
+  let mg = mid-group (unit_word k) g hg hb in
+  let am : arun (length T + 0) false false (grp4 g) ≡ (cond (eqb g 0) [] (group_words g ++ unit_word k), false, false) =
+    ap (λ m. arun m false false (grp4 g)) e0 ∙ au ∙ mg in
+  let pf = piece-flat g k in
+  ap (λ x. x.0) ap1 ∙ grind_qf (am, pf)
+
+-- 마지막 묶음 (단위 없음)
+pub mid-last : (g : ℕ) → g < 10000 → (arun 0 false false (grp4 g)).0 ≡ flat (piece false g 0)
+mid-last g hg =
+  let e : 4 * 0 ≡ 0 = grind in
+  let au = arun-urun 0 false false (grp4 g) grind in
+  let a0 : arun 0 false false (grp4 g) ≡ urun [] false false (grp4 g) = ap (λ m. arun m false false (grp4 g)) (sym e) ∙ au in
+  let mw = mid-words g hg in
+  let pf = piece-flat g 0 in
+  ap (λ x. x.0) (a0 ∙ mw) ∙ grind_qf (pf, append-nil (group_words g))
+
+pub mids2 : (b c : ℕ) → b < 10000 → c < 10000 → bad b ≡ false
+    → (arun 0 false false (grp4 b ++ grp4 c)).0 ≡ flat (piece false b 1) ++ flat (piece false c 0)
+mids2 b c hb hc db = mid-cons 1 b (grp4 c) grind hb db ∙ ap (λ t. flat (piece false b 1) ++ t) (mid-last c hc)
+
+pub mids3 : (a b c : ℕ) → a < 10000 → b < 10000 → c < 10000 → bad a ≡ false → bad b ≡ false
+    → (arun 0 false false (grp4 a ++ (grp4 b ++ grp4 c))).0
+      ≡ flat (piece false a 2) ++ (flat (piece false b 1) ++ flat (piece false c 0))
+mids3 a b c ha hb hc da db =
+  mid-cons 2 a (grp4 b ++ grp4 c) grind ha da ∙ ap (λ t. flat (piece false a 2) ++ t) (mids2 b c hb hc db)
+
+pub mids4 : (z a b c : ℕ) → z < 10000 → a < 10000 → b < 10000 → c < 10000 → bad z ≡ false → bad a ≡ false → bad b ≡ false
+    → (arun 0 false false (grp4 z ++ (grp4 a ++ (grp4 b ++ grp4 c)))).0
+      ≡ flat (piece false z 3) ++ (flat (piece false a 2) ++ (flat (piece false b 1) ++ flat (piece false c 0)))
+mids4 z a b c hz ha hb hc dz da db =
+  mid-cons 3 z (grp4 a ++ (grp4 b ++ grp4 c)) grind hz dz ∙ ap (λ t. flat (piece false z 3) ++ t) (mids3 a b c ha hb hc da db)
+
+pub strip-zero : (g : ℕ) (X : List ℕ) → g ≡ 0 → strip_leading (grp4 g ++ X) ≡ strip_leading X
+strip-zero g X e = subst (λ h. strip_leading (grp4 h ++ X) ≡ strip_leading X) (sym e) refl
+
+pub flat-zero : (g k : ℕ) → g ≡ 0 → flat (piece false g k) ≡ []
+flat-zero g k e = piece-flat g k ∙ grind_qf e
+
+-- ── 다섯 경우 ─────────────────────────────────────────────────────────
+
+abbrev pub g4 : ℕ → ℕ
+g4 n = n / 10000000000000000
+abbrev pub g3 : ℕ → ℕ
+g3 n = n / 1000000000000 % 10000
+abbrev pub g2 : ℕ → ℕ
+g2 n = n / 100000000 % 10000
+abbrev pub g1 : ℕ → ℕ
+g1 n = n / 10000 % 10000
+abbrev pub g0 : ℕ → ℕ
+g0 n = n % 10000
+
+abbrev pub fp : ℕ → List ℕ
+fp n = flat (piece false (g3 n) 3) ++ (flat (piece false (g2 n) 2) ++ (flat (piece false (g1 n) 1) ++ flat (piece false (g0 n) 0)))
+
+pub core-4 : (n : ℕ) → 10000000000000000 ≤ n → n < 100000000000000000000 → drops n ≡ false
+    → amount_int (strip_leading (pad20 n)) ≡ fix (flat (piece false (g4 n) 4) ++ fp n)
+core-4 n lo hi hd =
+  let T = grp4 (g3 n) ++ (grp4 (g2 n) ++ (grp4 (g1 n) ++ grp4 (g0 n))) in
+  let la = lead-at 4 (g4 n) T grind grind grind in
+  let m = mids4 (g3 n) (g2 n) (g1 n) (g0 n) grind grind grind grind (grind_qf (lo, hd)) (grind_qf (lo, hd)) (grind_qf (lo, hd)) in
+  la ∙ ap (λ t. fix (flat (piece false (g4 n) 4) ++ t)) m
+
+pub core-3 : (n : ℕ) → 1000000000000 ≤ n → n < 10000000000000000 → drops n ≡ false
+    → amount_int (strip_leading (pad20 n)) ≡ fix (flat (piece false (g4 n) 4) ++ fp n)
+core-3 n lo hi hd =
+  let T = grp4 (g2 n) ++ (grp4 (g1 n) ++ grp4 (g0 n)) in
+  let z4 : g4 n ≡ 0 = grind in
+  let sz = strip-zero (g4 n) (grp4 (g3 n) ++ T) z4 in
+  let la = lead-at 3 (g3 n) T grind grind grind in
+  let m = mids3 (g2 n) (g1 n) (g0 n) grind grind grind (grind_qf (lo, hd)) (grind_qf (lo, hd)) in
+  let rf : flat (piece false (g4 n) 4) ++ fp n ≡ flat (piece false (g3 n) 3) ++ (arun 0 false false T).0 =
+    ap (λ l. l ++ fp n) (flat-zero (g4 n) 4 z4) ∙ ap (λ t. flat (piece false (g3 n) 3) ++ t) (sym m) in
+  ap amount_int sz ∙ la ∙ ap fix (sym rf)
+
+pub core-2 : (n : ℕ) → 100000000 ≤ n → n < 1000000000000 → drops n ≡ false
+    → amount_int (strip_leading (pad20 n)) ≡ fix (flat (piece false (g4 n) 4) ++ fp n)
+core-2 n lo hi hd =
+  let T = grp4 (g1 n) ++ grp4 (g0 n) in
+  let z4 : g4 n ≡ 0 = grind in
+  let z3 : g3 n ≡ 0 = grind in
+  let sz = strip-zero (g4 n) (grp4 (g3 n) ++ (grp4 (g2 n) ++ T)) z4 ∙ strip-zero (g3 n) (grp4 (g2 n) ++ T) z3 in
+  let la = lead-at 2 (g2 n) T grind grind grind in
+  let m = mids2 (g1 n) (g0 n) grind grind (grind_qf (lo, hd)) in
+  let rf : flat (piece false (g4 n) 4) ++ fp n ≡ flat (piece false (g2 n) 2) ++ (arun 0 false false T).0 =
+    ap (λ l. l ++ fp n) (flat-zero (g4 n) 4 z4) ∙ ap (λ l. l ++ (flat (piece false (g2 n) 2) ++ (flat (piece false (g1 n) 1) ++ flat (piece false (g0 n) 0)))) (flat-zero (g3 n) 3 z3)
+    ∙ ap (λ t. flat (piece false (g2 n) 2) ++ t) (sym m) in
+  ap amount_int sz ∙ la ∙ ap fix (sym rf)
+
+pub core-1 : (n : ℕ) → 10000 ≤ n → n < 100000000 → drops n ≡ false
+    → amount_int (strip_leading (pad20 n)) ≡ fix (flat (piece false (g4 n) 4) ++ fp n)
+core-1 n lo hi hd =
+  let T = grp4 (g0 n) in
+  let z4 : g4 n ≡ 0 = grind in
+  let z3 : g3 n ≡ 0 = grind in
+  let z2 : g2 n ≡ 0 = grind in
+  let sz = strip-zero (g4 n) (grp4 (g3 n) ++ (grp4 (g2 n) ++ (grp4 (g1 n) ++ T))) z4
+    ∙ strip-zero (g3 n) (grp4 (g2 n) ++ (grp4 (g1 n) ++ T)) z3 ∙ strip-zero (g2 n) (grp4 (g1 n) ++ T) z2 in
+  let la = lead-at 1 (g1 n) T grind grind grind in
+  let m = mid-last (g0 n) grind in
+  let rf : flat (piece false (g4 n) 4) ++ fp n ≡ flat (piece false (g1 n) 1) ++ (arun 0 false false T).0 =
+    ap (λ l. l ++ fp n) (flat-zero (g4 n) 4 z4)
+    ∙ ap (λ l. l ++ (flat (piece false (g2 n) 2) ++ (flat (piece false (g1 n) 1) ++ flat (piece false (g0 n) 0)))) (flat-zero (g3 n) 3 z3)
+    ∙ ap (λ l. l ++ (flat (piece false (g1 n) 1) ++ flat (piece false (g0 n) 0))) (flat-zero (g2 n) 2 z2)
+    ∙ ap (λ t. flat (piece false (g1 n) 1) ++ t) (sym m) in
+  ap amount_int sz ∙ la ∙ ap fix (sym rf)
+
+pub core-0 : (n : ℕ) → 1 ≤ n → n < 10000
+    → amount_int (strip_leading (pad20 n)) ≡ fix (flat (piece false (g4 n) 4) ++ fp n)
+core-0 n lo hi =
+  let z4 : g4 n ≡ 0 = grind in
+  let z3 : g3 n ≡ 0 = grind in
+  let z2 : g2 n ≡ 0 = grind in
+  let z1 : g1 n ≡ 0 = grind in
+  let G = grp4 (g0 n) in
+  let sz = strip-zero (g4 n) (grp4 (g3 n) ++ (grp4 (g2 n) ++ (grp4 (g1 n) ++ G))) z4
+    ∙ strip-zero (g3 n) (grp4 (g2 n) ++ (grp4 (g1 n) ++ G)) z3 ∙ strip-zero (g2 n) (grp4 (g1 n) ++ G) z2
+    ∙ strip-zero (g1 n) G z1 ∙ ap strip_leading (sym (append-nil G)) in
+  let la = lead-at 0 (g0 n) [] grind grind grind in
+  let rf : flat (piece false (g4 n) 4) ++ fp n ≡ flat (piece false (g0 n) 0) ++ (arun 0 false false []).0 =
+    ap (λ l. l ++ fp n) (flat-zero (g4 n) 4 z4)
+    ∙ ap (λ l. l ++ (flat (piece false (g2 n) 2) ++ (flat (piece false (g1 n) 1) ++ flat (piece false (g0 n) 0)))) (flat-zero (g3 n) 3 z3)
+    ∙ ap (λ l. l ++ (flat (piece false (g1 n) 1) ++ flat (piece false (g0 n) 0))) (flat-zero (g2 n) 2 z2)
+    ∙ ap (λ l. l ++ flat (piece false (g0 n) 0)) (flat-zero (g1 n) 1 z1)
+    ∙ sym (append-nil (flat (piece false (g0 n) 0))) in
+  ap amount_int sz ∙ la ∙ ap fix (sym rf)
+
+pub core : (n : ℕ) → 0 < n → n < 100000000000000000000 → drops n ≡ false
+    → amount_int (strip_leading (pad20 n)) ≡ fix (flat (piece false (g4 n) 4) ++ fp n)
+core n pos hi hd = elim (cases_lt n 10000) [
+    inl a ↦ core-0 n grind a
+  | inr a ↦ elim (cases_lt n 100000000) [
+        inl b ↦ core-1 n a b hd
+      | inr b ↦ elim (cases_lt n 1000000000000) [
+            inl c ↦ core-2 n b c hd
+          | inr c ↦ elim (cases_lt n 10000000000000000) [
+                inl d ↦ core-3 n c d hd
+              | inr d ↦ core-4 n d hi hd
+              ]
+          ]
+      ]
+  ]
+
+pub join-flat : (ps : List (List ℕ)) → join [] ps ≡ flat ps
+join-flat [] = refl
+join-flat (x ∷ []) = sym (append-nil x)
+join-flat (x ∷ (y ∷ r)) = ap (λ t. x ++ t) (join-flat (y ∷ r))
+
+pub number-flat : (n : ℕ) → 0 < n → hangul_number n false ≡ flat (piece false (g4 n) 4) ++ fp n
+number-flat n pos =
+  let e : hangul_number n false ≡ join [] (pieces false n) = grind_qf pos in
+  e ∙ join-flat (pieces false n) ∙ flat-pieces n
+
+-- 정수부 숫자로: 스무 자리 숫자의 앞 0 을 버린 것을 금액으로 읽으면 숫자 읽기에 fix 를 씌운 것
+pub amount-number-int : (n : ℕ) → 0 < n → n < 100000000000000000000 → drops n ≡ false
+    → amount_int (strip_leading (pad20 n)) ≡ fix (hangul_number n false)
+amount-number-int n pos hi hd = core n pos hi hd ∙ ap fix (sym (number-flat n pos))
+
+-- ── 글로: amount_words ────────────────────────────────────────────────
+
+abbrev pub all10 : List ℕ → Bool
+all10 [] = true
+all10 (d ∷ r) = ltb d 10 && all10 r
+
+pub before-ascii : (ds : List ℕ) → all10 ds ≡ true → before_dot (ascii ds) ≡ ds
+before-ascii [] h = refl
+before-ascii (d ∷ r) h =
+  let hd : d < 10 = grind_qf in
+  let hr : all10 r ≡ true = grind_qf in
+  grind_qf (hd, before-ascii r hr)
+
+pub after-ascii : (ds : List ℕ) → all10 ds ≡ true → after_dot (ascii ds) ≡ []
+after-ascii [] h = refl
+after-ascii (d ∷ r) h =
+  let hd : d < 10 = grind_qf in
+  let hr : all10 r ≡ true = grind_qf in
+  grind_qf (hd, after-ascii r hr)
+
+pub pad-all10 : (n : ℕ) → n < 100000000000000000000 → all10 (pad20 n) ≡ true
+pad-all10 n hi = let h : n / 10000000000000000 < 10000 = grind in grind_qf h
+
+pub parse-fix-case : (c : ℕ) (r : List ℕ) (b : Bool) → is_card c ≡ b → parse_number (fix (c ∷ r)) ≡ parse_number (c ∷ r)
+parse-fix-case c r false h = grind_qf h
+parse-fix-case c r true h =
+  let e : read_step (read_step (0, 0, 0) 51068) c ≡ read_step (0, 0, 0) c = grind_qf h in
+  let f : fix (c ∷ r) ≡ 51068 ∷ (c ∷ r) = grind_qf h in
+  ap parse_number f ∙ ap (λ s. (read s r).0 + (read s r).1 + (read s r).2) e
+
+pub parse-fix : (xs : List ℕ) → parse_number (fix xs) ≡ parse_number xs
+parse-fix [] = refl
+parse-fix (c ∷ r) = parse-fix-case c r (is_card c) refl
+
+pub isz-one : (xs : List ℕ) → is_single_zero xs ≡ true → xs ≡ [ 0 ]
+isz-one [] h = grind_qf
+isz-one (d ∷ []) h = let e : d ≡ 0 = grind_qf in ap (λ x. [ x ]) e
+isz-one (d ∷ (e ∷ r)) h = grind_qf
+
+pub not-single-case : (n : ℕ) (b : Bool) → is_single_zero (strip_leading (pad20 n)) ≡ b → 0 < n
+    → n < 100000000000000000000 → drops n ≡ false → b ≡ false
+not-single-case n false h pos hi hd = refl
+not-single-case n true h pos hi hd =
+  let one = isz-one (strip_leading (pad20 n)) h in
+  let a = amount-number-int n pos hi hd in
+  let z : fix (hangul_number n false) ≡ [] = sym a ∙ ap amount_int one in
+  let p : n ≡ 0 = sym (parse-hangul_number n false hi) ∙ sym (parse-fix (hangul_number n false)) ∙ ap parse_number z in
+  grind_qf (p, pos)
+
+pub not-single : (n : ℕ) → 0 < n → n < 100000000000000000000 → drops n ≡ false
+    → is_single_zero (strip_leading (pad20 n)) ≡ false
+not-single n pos hi hd = not-single-case n (is_single_zero (strip_leading (pad20 n))) refl pos hi hd
+
+-- ═══ 정리: 금액 읽기 = fix ∘ 숫자 읽기 (단위 빠짐이 없는 1 ≤ n < 10^20) ═══
+-- amount_to_hangul 의 계약이 amount_words, number_to_hangul 의 계약이 hangul_number 다.
+pub amount-number : (n : ℕ) → 0 < n → n < 100000000000000000000 → drops n ≡ false
+    → amount_words (dec20 n) ≡ Some (fix (hangul_number n false))
+amount-number n pos hi hd =
+  let a10 = pad-all10 n hi in
+  let bd = before-ascii (pad20 n) a10 in
+  let ad = after-ascii (pad20 n) a10 in
+  let ds = strip_leading (pad20 n) in
+  let id : int_digits (dec20 n) ≡ ds = grind_qf bd in
+  let dr : dec_raw (dec20 n) ≡ [] = grind_qf (ad) in
+  let ns = not-single n pos hi hd in
+  let ln : length ds ≤ 20 = grind_qf (strip-len (pad20 n)) in
+  let ai = amount-number-int n pos hi hd in
+  let tx : amount_text (dec20 n) ≡ amount_int ds =
+    grind_qf (id, dr, ns, append-nil (amount_int ds)) in
+  grind_qf (id, ln, tx) ∙ ap Some ai
+
+abbrev pub opt_get : Option (List ℕ) → List ℕ
+opt_get None = []
+opt_get (Some x) = x
+
+-- ═══ 따름정리: 단위 빠짐이 없으면 금액 읽기는 단사 ═══
+pub amount-injective : (n m : ℕ) → 0 < n → 0 < m → n < 100000000000000000000 → m < 100000000000000000000
+    → drops n ≡ false → drops m ≡ false → amount_words (dec20 n) ≡ amount_words (dec20 m) → n ≡ m
+amount-injective n m pn pm hn hm dn dm e =
+  let f : fix (hangul_number n false) ≡ fix (hangul_number m false) =
+    ap opt_get (sym (amount-number n pn hn dn) ∙ e ∙ amount-number m pm hm dm) in
+  sym (parse-hangul_number n false hn) ∙ sym (parse-fix (hangul_number n false)) ∙ ap parse_number f
+    ∙ parse-fix (hangul_number m false) ∙ parse-hangul_number m false hm
+
+-- ── 단위 빠짐의 예 (es-hangul 2.4.0 과 같음) ──────────────────────────
+-- 110000000: 금액 읽기는 일억천, 규칙대로라면 일억천만.
+pub amount-drop-witness : (amount_words [ 49, 49, 48, 48, 48, 48, 48, 48, 48 ] ≡ Some [ 51068, 50613, 52380 ])
+    × (fix (hangul_number 110000000 false) ≡ [ 51068, 50613, 52380, 47564 ]) × (drops 110000000 ≡ true)
+amount-drop-witness = (refl, refl, refl)
+
+-- 서로 다른 두 금액이 같은 글: 10000001101010 과 10011010100000 이 둘 다 일십조백십천십
+pub amount-collision :
+    (amount_words [ 49, 48, 48, 48, 48, 48, 48, 49, 49, 48, 49, 48, 49, 48 ]
+      ≡ Some [ 51068, 49901, 51312, 48177, 49901, 52380, 49901 ])
+    × (amount_words [ 49, 48, 48, 49, 49, 48, 49, 48, 49, 48, 48, 48, 48, 48 ]
+      ≡ Some [ 51068, 49901, 51312, 48177, 49901, 52380, 49901 ])
+amount-collision = (refl, refl)

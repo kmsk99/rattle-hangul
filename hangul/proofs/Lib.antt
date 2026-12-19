@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Roundtrip
 pub mod NumberRead
 pub mod NumberMixed
+pub mod NumberAmount
 pub mod SyllableIndex
 pub mod Standard
 pub mod StandardRoman
