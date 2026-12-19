@@ -63,6 +63,7 @@ The same build checks theorems that relate the specs to each other ([`Roundtrip.
 The official rules of the National Institute of Korean Language are also written down, article by article, as a second spec ([`specs/Standard/`](hangul/specs/Standard/)). Theorems show where es-hangul's behaviour agrees with them; where it does not, [STANDARDS.md](STANDARDS.md) (Korean) lists the article and an example.
 
 - **Romanization**: for a pronunciation in standard form (only the seven final sounds of Article 8, and no final ㄱ·ㄷ·ㅂ·ㄹ left before a vowel), the letters `romanize` writes equal a spec copied from Chapter 2 of the Revised Romanization of Korean.
+- **Final consonants (Standard Pronunciation, Articles 8–16)**: the final consonant of a word is its representative sound (Articles 9–11), except a final 'ㅎ'. Before a particle or ending that starts with a vowel, finals carry over as the rules say (Article 12-4 and Articles 13, 14 and 16), except where es-hangul guesses an inserted 'ㄴ'. That guess reads 금요일 as [금묘일] instead of [그묘일].
 
 Not proved yet:
 

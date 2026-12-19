@@ -91,6 +91,12 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     입력이 표준 발음의 꼴(음절·띄어쓰기만, 받침은 제8항의 7개, 모음 앞에 받침 ㄱ·ㄷ·ㅂ·ㄹ 이 남지 않음)이라는 조건이다.
     따름정리 `romanize-standard`: `standardize text false ≡ Some p → pronounced p ≡ true → romanize text ≡ Some (romanize_std p)`.
     규정 표를 하나 틀리게(ㅠ yu → yo, 받침 ㅇ ng → n) 바꾸거나 `pronounced` 의 연음 조건을 빼면 빌드가 거부한다.
+  - 받침의 발음 (표준 발음법 제8~16항, `specs/Standard/Coda.antt`). es-hangul 의 이웃 음절 규칙 `step` 한 자리에 대해
+    가능한 입력 전부(경음화 2 × 자모 이름 3 × 앞 모음 21 × 받침 28 × 뒤 모음 21 × 뒤 받침 28)를 계산으로 확인했다.
+    `final-standard`: 어절 끝 받침 = 제9~11항 대표음 (받침 'ㅎ' 만 제외, `final-h` 가 차이를 적음).
+    `ending-standard`: 모음으로 시작된 형식 형태소 앞에서 (받침, 첫소리) = 제12항 4·제13·14·16항
+    (조건: 자모 이름 표시가 맞고, `inserts_n`(es-hangul 의 'ㄴ' 첨가 추정, 차이 D29)이 아니고, 제17항 자리가 아님).
+    제9항 표·제14항 된소리를 틀리게 바꾸거나 D29 조건을 빼면 빌드가 거부한다.
 - **증명 안 됨**: 아래 "정리 후보"의 나머지(`decompose (compose …)`, `number_to_hangul_mixed` 단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
   정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이

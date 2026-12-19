@@ -16,6 +16,9 @@ from Rattle.hangul.specs.Standard.Romanization use
     syllable, onset, nucleus, coda, art2_1, art2_2_onset, art2_2_coda, art2_2_coda_before_vowel, vowel,
     coda_letters, onset_letters, starts_with_vowel, transcribe, seven, stop_or_liquid, pronounced
 from Rattle.hangul.specs.Standard.Romanization use romanize as romanize_std
+from Rattle.hangul.specs.Pronunciation use step, JONG_SLOT, JUNG_SLOT
+from Rattle.hangul.specs.Standard.Coda use
+    onset_jamo, sound_jamo, art8, representative, word_final, before_ending, art15, is_double
 
 -- ── 목록이 같은가 (계산으로 확인하는 데 쓴다) ──────────────────────────
 
@@ -137,3 +140,115 @@ roman-standard p h = transcribe-agree 0 p h
 pub romanize-standard : (text p : List ℕ) → standardize text false ≡ Some p → pronounced p ≡ true
     → romanize text ≡ Some (romanize_std p)
 romanize-standard text p e h = ap opt_roman e ∙ ap Some (roman-standard p h)
+
+-- ── 여러 겹의 계산을 한 번에 ──────────────────────────────────────────
+
+pub from2 : (P : ℕ → ℕ → Bool) (n1 n2 : ℕ) → all_below n1 (λ a. all_below n2 (λ b. P a b)) ≡ true
+    → (a b : ℕ) → a < n1 → b < n2 → P a b ≡ true
+from2 P n1 n2 h a b ha hb = of_all_below n2 (λ b. P a b) (of_all_below n1 (λ a. all_below n2 (λ b. P a b)) h a ha) b hb
+
+pub from3 : (P : ℕ → ℕ → ℕ → Bool) (n1 n2 n3 : ℕ)
+    → all_below n1 (λ a. all_below n2 (λ b. all_below n3 (λ c. P a b c))) ≡ true
+    → (a b c : ℕ) → a < n1 → b < n2 → c < n3 → P a b c ≡ true
+from3 P n1 n2 n3 h a b c ha hb hc =
+  from2 (λ b c. P a b c) n2 n3 (of_all_below n1 (λ a. all_below n2 (λ b. all_below n3 (λ c. P a b c))) h a ha) b c hb hc
+
+pub from5 : (P : ℕ → ℕ → ℕ → ℕ → ℕ → Bool) (n1 n2 n3 n4 n5 : ℕ)
+    → all_below n1 (λ a. all_below n2 (λ b. all_below n3 (λ c. all_below n4 (λ d. all_below n5 (λ e. P a b c d e)))))
+      ≡ true
+    → (a b c d e : ℕ) → a < n1 → b < n2 → c < n3 → d < n4 → e < n5 → P a b c d e ≡ true
+from5 P n1 n2 n3 n4 n5 h a b c d e ha hb hc hd he =
+  from2 (λ d e. P a b c d e) n4 n5
+    (from3 (λ a b c. all_below n4 (λ d. all_below n5 (λ e. P a b c d e))) n1 n2 n3 h a b c ha hb hc) d e hd he
+
+-- ── 표준 발음법 제8~11항: 어말의 받침 ─────────────────────────────────
+-- es-hangul 은 어절의 마지막 음절에 step … false 0 0 0 을 적용한다(Pronunciation.process).
+
+abbrev pub final_ok : Bool → ℕ → ℕ → Bool
+final_ok hard cv t =
+  eqb t 27 || eqb (step hard 0 (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) false 0 0 0).0 (sound_jamo (word_final t))
+
+-- 어말의 받침은 제9~11항의 대표음이다 (받침 'ㅎ' 만 빼고, 아래 final-h 참고).
+pub final-standard : (hard : Bool) (cv t : ℕ) → cv < 21 → t < 28 → eqb t 27 ≡ false
+    → (step hard 0 (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) false 0 0 0).0 ≡ sound_jamo (word_final t)
+final-standard true cv t hv ht h27 =
+  let ok = from2 (λ a b. final_ok true a b) 21 28 refl cv t hv ht in grind_qf
+final-standard false cv t hv ht h27 =
+  let ok = from2 (λ a b. final_ok false a b) 21 28 refl cv t hv ht in grind_qf
+
+-- 어말 받침 'ㅎ' (예: 히읗): es-hangul 은 지우고, 규정(제12항 해설의 대표음)은 [ㄷ].
+pub final-h : (hard : Bool) (cv : ℕ)
+    → ((step hard 0 cv 12622 false 0 0 0).0 ≡ 0) × (sound_jamo (word_final 27) ≡ 12599)
+final-h true cv = (refl, refl)
+final-h false cv = (refl, refl)
+
+-- 어말 받침은 제8항의 7개 안에 든다 (받침 'ㅎ' 도 지워지므로 이 성질은 지킨다).
+abbrev pub final_seven : Bool → ℕ → ℕ → Bool
+final_seven hard cv t =
+  eqb (step hard 0 (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) false 0 0 0).0 0
+  || (eqb (step hard 0 (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) false 0 0 0).0 (sound_jamo (word_final t)))
+
+-- ── 표준 발음법 제12·13·14·16항: 모음으로 시작된 형식 형태소 앞 ─────────
+
+-- es-hangul 이 넘기는 자모 이름 종류(kind)와 받침이 맞는가. 1 은 'ㄷ ㅈ ㅊ ㅋ ㅌ ㅍ ㅎ' 의 이름,
+-- 2 는 그 밖의 자모 이름(기역·니은·리을·미음·비읍·시옷·이응)이다.
+abbrev pub kind_ok : ℕ → ℕ → Bool
+kind_ok kind t =
+  eqb kind 0
+  || (eqb kind 1 && (eqb t 7 || (eqb t 22 || (eqb t 23 || (eqb t 24 || (eqb t 25 || (eqb t 26 || eqb t 27)))))))
+  || (eqb kind 2 && (eqb t 1 || (eqb t 4 || (eqb t 8 || (eqb t 16 || (eqb t 17 || (eqb t 19 || eqb t 21)))))))
+
+-- 'ㅣ' 나 반모음 'ㅣ[j]' 로 시작하는 모음: ㅑ ㅒ ㅕ ㅖ ㅛ ㅠ ㅣ
+abbrev pub j_vowel : ℕ → Bool
+j_vowel v = eqb v 2 || (eqb v 3 || (eqb v 6 || (eqb v 7 || (eqb v 12 || (eqb v 17 || eqb v 20)))))
+
+-- 받침 'ㄷ, ㅌ, ㄾ' (제17항 구개음화의 받침)
+abbrev pub palatal_coda : ℕ → Bool
+palatal_coda t = eqb t 7 || (eqb t 25 || eqb t 13)
+
+-- [차이 D29] es-hangul 의 'ㄴ' 첨가 추정. 받침 뒤에 'ㅣ, ㅑ, ㅕ, ㅛ, ㅠ, ㅒ, ㅖ' 로 시작하는 음절이 오면,
+-- 그 음절이 받침 없는 '이' 가 아닌 한 실질 형태소로 보고 제29항('ㄴ' 첨가)을 적용한다. 뒤가 형식 형태소이면
+-- 규정(제13·14항)과 다르다: 먹여[머겨] 를 es-hangul 은 [멍녀] 로 읽는다.
+abbrev pub inserts_n : ℕ → ℕ → ℕ → Bool
+inserts_n t v t2 =
+  not (eqb t 0) && (j_vowel v && (not (eqb v 20 && (eqb t2 0 && not (is_double t))) && not (eqb v 20 && palatal_coda t)))
+
+abbrev pub ending_ok : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+ending_ok b kind cv t v t2 =
+  not (kind_ok kind t) || (inserts_n t v t2 || ((eqb v 20 && palatal_coda t)
+  || (eqb (step (eqb b 1) kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true 12615 (get_or JUNG_SLOT v 0)
+            (get_or JONG_SLOT t2 0)).0 (sound_jamo (before_ending kind t).0)
+      && eqb (step (eqb b 1) kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true 12615 (get_or JUNG_SLOT v 0)
+            (get_or JONG_SLOT t2 0)).1 (get_or onset_jamo (before_ending kind t).1 0))))
+
+pub ending-all : (b kind cv t v t2 : ℕ) → b < 2 → kind < 3 → cv < 21 → t < 28 → v < 21 → t2 < 28
+    → ending_ok b kind cv t v t2 ≡ true
+ending-all b kind cv t v t2 hb hk hc ht hv ht2 =
+  from3 (λ t v t2. ending_ok b kind cv t v t2) 28 21 28
+    (from3 (λ b kind cv. all_below 28 (λ t. all_below 21 (λ v. all_below 28 (λ t2. ending_ok b kind cv t v t2))))
+      2 3 21 refl b kind cv hb hk hc)
+    t v t2 ht hv ht2
+
+-- 받침 뒤에 모음으로 시작된 형식 형태소가 올 때, es-hangul 의 받침·첫소리는 제12항 4, 제13·14·16항과 같다.
+-- 조건: 자모 이름 표시가 받침과 맞고, D29('ㄴ' 첨가 추정)가 아니고, 제17항 자리('ㄷ ㅌ ㄾ' + 'ㅣ')가 아니다.
+pub ending-standard : (hard : Bool) (kind cv t v t2 : ℕ) → kind < 3 → cv < 21 → t < 28 → v < 21 → t2 < 28
+    → kind_ok kind t ≡ true → inserts_n t v t2 ≡ false → (eqb v 20 && palatal_coda t) ≡ false
+    → ((step hard kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true 12615 (get_or JUNG_SLOT v 0)
+          (get_or JONG_SLOT t2 0)).0 ≡ sound_jamo (before_ending kind t).0)
+      × ((step hard kind (get_or JUNG_SLOT cv 0) (get_or JONG_SLOT t 0) true 12615 (get_or JUNG_SLOT v 0)
+          (get_or JONG_SLOT t2 0)).1 ≡ get_or onset_jamo (before_ending kind t).1 0)
+ending-standard true kind cv t v t2 hk hc ht hv ht2 hok hn hp =
+  let ok = ending-all 1 kind cv t v t2 grind hk hc ht hv ht2 in (grind_qf, grind_qf)
+ending-standard false kind cv t v t2 hk hc ht hv ht2 hok hn hp =
+  let ok = ending-all 0 kind cv t v t2 grind hk hc ht hv ht2 in (grind_qf, grind_qf)
+
+-- D29 가 실제로 다르다는 예: 먹여 (받침 ㄱ + 'ㅕ', 'ㅕ' 뒤 받침 없음, 앞 모음 ㅓ). es-hangul 은 (ㅇ, ㄴ) [멍녀],
+-- 규정(제13항)은 (없음, ㄱ) [머겨].
+pub d29-witness : (step true 0 12627 12593 true 12615 12629 0 ≡ (12615, 12596))
+    × (before_ending 0 1 ≡ (0, 0))
+d29-witness = (refl, refl)
+
+-- 뒤가 실질 형태소이면 규정은 제15항이다. es-hangul 은 이 구분을 하지 않으므로 다르다:
+-- 겉옷 (받침 ㅌ + 'ㅗ') 을 es-hangul 은 [거톧](ㅌ 을 옮김), 제15항은 [거돋](대표음 ㄷ 을 옮김).
+pub d15-witness : (step true 0 12627 12620 true 12615 12631 12620 ≡ (0, 12620)) × (art15 25 ≡ (0, 3))
+d15-witness = (refl, refl)
