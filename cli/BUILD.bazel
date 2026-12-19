@@ -1,6 +1,7 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# es-hangul 대조 테스트용 CLI. Rust 방언이라 입출력만 맡고, 판단은 검증된 hangul 크레이트가 한다.
+# es-hangul 대조 테스트용 CLI. 출력 한 줄은 line.rt(명세 specs/Line.antt 와 같다고 증명)가 만들고,
+# main.rt(Rust 방언, 증명 밖)는 줄 읽기·UTF-8·숫자 해석·출력만 한다.
 rattle_binary(
     name = "hangul_cli",
     deps = ["@rattle//library/std", "//hangul"],

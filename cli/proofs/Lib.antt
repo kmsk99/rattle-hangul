@@ -1,5 +1,18 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
--- 대조용 CLI. 남는 goal 은 증명된 함수의 requires(상수 인자·범위 검사) 뿐이라 기본 전술로 닫는다.
+-- 대조용 CLI. 남는 goal 은 증명된 함수의 requires(상수 인자·범위 검사)와 line.rt 의 두 계약이다.
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from std.List use append-nil, append_assoc
+from Rattle.hangul_cli.crate.needs use line-push_field-returns-goal, line-last_cp-returns-goal
+
+pub ruleset line_rules = (with_elements, append-nil, append_assoc)
+
+-- (out ++ [ 9 ]) ++ field ≡ out ++ (9 ∷ field)
+pub line-push_field-returns {𝓁} : line-push_field-returns-goal {𝓁}
+line-push_field-returns known = grind (line_rules)
+
+-- 마지막 원소를 get_elem? 로 읽은 값 = last_of
+pub line-last_cp-returns {𝓁} : line-last_cp-returns-goal {𝓁}
+line-last_cp-returns known = grind (line_rules)

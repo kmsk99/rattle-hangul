@@ -73,7 +73,7 @@ Not proved yet:
 
 - Theorems about amount reading (`amount_to_hangul`).
 - Round trips for text with standalone jamo. They do not hold: `ㅗㅏ` becomes `ㅘ`.
-- Theorems about the executable. Today's theorems are about the library.
+- I/O-level theorems about the executable. For the comparison CLI, only the function that builds one output line (`cli/src/line.rt`) is proved equal to its spec; line reading, UTF-8 conversion, number parsing and output are outside the proof.
 - The pronunciation spec follows es-hangul's rule pipeline, so "behaves as specified" does not by itself mean "follows the official standard pronunciation rules". The proved agreement with the official rules, and the known differences, are in [STANDARDS.md](STANDARDS.md).
 
 See [SPEC.md](SPEC.md) (Korean) for the details.
@@ -123,7 +123,7 @@ bazel run //examples/usage           # run the example
 
 ## Next steps
 
-- Theorems about the executable
+- I/O-level theorems about the executable
 
 ## Contact
 

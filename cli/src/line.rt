@@ -1,0 +1,176 @@
+//! 출력 한 줄을 코드포인트 목록으로 만든다. 입출력이 없는 순수 함수라 계약을 붙여 증명한다 (Rattle 방언).
+//! 계약은 `specs/Line.antt` 의 `text_line`·`number_line` 이다. 그 명세는 필드마다 hangul 크레이트의 명세를 그대로 쓴다.
+//! 증명 밖: 줄 나누기, UTF-8 풀기와 적기, 숫자 모드의 `str::parse::<u64>`, 출력. 이것은 `main.rt` (Rust 방언)가 한다.
+
+ghost {
+    from Rattle.hangul_cli.specs.Line use
+        bool_text, none_text, dash_text, opt_text, tab_after, tab_join, text_fields, josa_fields, number_fields,
+        text_line as spec_text_line, number_line as spec_number_line
+};
+ghost { from Rattle.hangul.specs.Compose use last_of };
+
+/// "true" / "false"
+#[total]
+fn bool_cps(b: bool) -> Vec<u32>
+    ensures { result ≡ bool_text b }
+{
+    let mut v = Vec::new();
+    if b {
+        v.push(116);
+        v.push(114);
+        v.push(117);
+        v.push(101);
+    } else {
+        v.push(102);
+        v.push(97);
+        v.push(108);
+        v.push(115);
+        v.push(101);
+    }
+    v
+}
+
+/// "<None>"
+#[total]
+fn none_cps() -> Vec<u32>
+    ensures { result ≡ none_text }
+{
+    let mut v = Vec::new();
+    v.push(60);
+    v.push(78);
+    v.push(111);
+    v.push(110);
+    v.push(101);
+    v.push(62);
+    v
+}
+
+/// "<->": 정의역 밖이라 부르지 않은 필드
+#[total]
+fn dash_cps() -> Vec<u32>
+    ensures { result ≡ dash_text }
+{
+    let mut v = Vec::new();
+    v.push(60);
+    v.push(45);
+    v.push(62);
+    v
+}
+
+/// `None` 은 "<None>"
+#[total]
+fn opt_cps(o: Option<Vec<u32>>) -> Vec<u32>
+    ensures { result ≡ opt_text o }
+{
+    match o {
+        Some(v) => v,
+        None => none_cps(),
+    }
+}
+
+/// 탭 하나와 필드를 붙인다
+#[total]
+fn push_field(out: &mut Vec<u32>, field: Vec<u32>)
+    ensures { out.new ≡ out.old ++ (9 ∷ field) }
+{
+    let mut field = field;
+    out.push(9);
+    out.append(&mut field);
+}
+
+/// 마지막 글자, 빈 줄이면 0
+#[total]
+fn last_cp(cps: &[u32]) -> u32
+    ensures { result ≡ last_of cps.now }
+{
+    let n = cps.len();
+    if n == 0 {
+        return 0;
+    }
+    cps[n - 1]
+}
+
+/// text 모드 한 줄 (43 필드)
+#[total]
+pub fn text_line(cps: &[u32]) -> Vec<u32>
+    ensures { result ≡ spec_text_line cps.now }
+{
+    let last = last_cp(cps);
+    let mut out = hangul::disassemble(cps);
+    push_field(&mut out, hangul::get_choseong(cps));
+    push_field(&mut out, bool_cps(hangul::has_batchim(last, hangul::Batchim::Any)));
+    push_field(&mut out, bool_cps(hangul::has_batchim(last, hangul::Batchim::Single)));
+    push_field(&mut out, bool_cps(hangul::has_batchim(last, hangul::Batchim::Double)));
+    push_field(&mut out, opt_cps(hangul::combine::assemble(cps)));
+    push_field(&mut out, hangul::combine::remove_last_character(cps));
+    push_field(&mut out, hangul::combine::get_jungseong(cps));
+    push_field(&mut out, hangul::combine::get_jongseong(cps));
+    push_field(&mut out, hangul::keyboard::hangul_to_qwerty(cps));
+    push_field(&mut out, hangul::keyboard::qwerty_to_alphabet(cps));
+    push_field(&mut out, opt_cps(hangul::keyboard::qwerty_to_hangul(cps)));
+    push_field(&mut out, opt_cps(hangul::pronunciation::standardize_pronunciation(cps, true)));
+    push_field(&mut out, opt_cps(hangul::pronunciation::standardize_pronunciation(cps, false)));
+    push_field(&mut out, opt_cps(hangul::pronunciation::romanize(cps)));
+    push_field(&mut out, hangul::combine::josa(cps, 0));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 0));
+    push_field(&mut out, hangul::combine::josa(cps, 1));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 1));
+    push_field(&mut out, hangul::combine::josa(cps, 2));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 2));
+    push_field(&mut out, hangul::combine::josa(cps, 3));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 3));
+    push_field(&mut out, hangul::combine::josa(cps, 4));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 4));
+    push_field(&mut out, hangul::combine::josa(cps, 5));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 5));
+    push_field(&mut out, hangul::combine::josa(cps, 6));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 6));
+    push_field(&mut out, hangul::combine::josa(cps, 7));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 7));
+    push_field(&mut out, hangul::combine::josa(cps, 8));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 8));
+    push_field(&mut out, hangul::combine::josa(cps, 9));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 9));
+    push_field(&mut out, hangul::combine::josa(cps, 10));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 10));
+    push_field(&mut out, hangul::combine::josa(cps, 11));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 11));
+    push_field(&mut out, hangul::combine::josa(cps, 12));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 12));
+    push_field(&mut out, hangul::combine::josa(cps, 13));
+    push_field(&mut out, hangul::combine::josa_pick(cps, 13));
+    out
+}
+
+/// number 모드 한 줄 (9 필드). `n` 은 입력 줄을 u64 로 읽은 값, `cps` 는 입력 줄 그대로.
+#[total]
+pub fn number_line(n: Option<u64>, cps: &[u32]) -> Vec<u32>
+    ensures { result ≡ spec_number_line n cps.now }
+{
+    let mut out = match n {
+        Some(n) => {
+            let mut out = hangul::number::number_to_hangul(n, false);
+            push_field(&mut out, hangul::number::number_to_hangul(n, true));
+            push_field(&mut out, hangul::number::number_to_hangul_mixed(n, false));
+            push_field(&mut out, hangul::number::number_to_hangul_mixed(n, true));
+            push_field(&mut out, if n >= 1 { hangul::number::seosusa(n) } else { dash_cps() });
+            push_field(&mut out, if n >= 1 && n <= 30 { hangul::number::days(n as u32) } else { dash_cps() });
+            push_field(&mut out, if n >= 1 && n <= 100 { hangul::number::susa(n as u32, false) } else { dash_cps() });
+            push_field(&mut out, if n >= 1 && n <= 100 { hangul::number::susa(n as u32, true) } else { dash_cps() });
+            out
+        }
+        None => {
+            let mut out = dash_cps();
+            push_field(&mut out, dash_cps());
+            push_field(&mut out, dash_cps());
+            push_field(&mut out, dash_cps());
+            push_field(&mut out, dash_cps());
+            push_field(&mut out, dash_cps());
+            push_field(&mut out, dash_cps());
+            push_field(&mut out, dash_cps());
+            out
+        }
+    };
+    push_field(&mut out, opt_cps(hangul::number::amount_to_hangul(cps)));
+    out
+}

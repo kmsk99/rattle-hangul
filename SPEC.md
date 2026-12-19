@@ -139,8 +139,13 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
   - 'ㄴ' 첨가 셋째 갈래 (`proofs/StandardNlHard.antt`). `nl_hard-no-mark`: `inserts_n` 이면서 `n_ok`·`n_quiet` 가 아닌 자리에서
     es-hangul 의 (받침, 첫소리) 는 표시 0~4 어느 것의 규정 결과와도 같지 않다(`same_out … ≡ false`, 값으로는 `nl_hard-differs`).
     경음화 2 × 받침 28 × 뒤 모음 21 × 앞 모음 21 × 뒤 받침 28 을 계산했다. `nl_hard` 에서 `n_ok`·`n_quiet` 조건을 빼면 빌드가 거부한다.
-- **증명 안 됨**: 금액 읽기(`amount_to_hangul`)와 `hangul_number` 의 관계(`specs/Number.antt` 의 증명 목표 3). 실행 파일 바이트에 대한 정리도 아직 없다 —
-  정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
+- **CLI 한 줄 (`cli/src/line.rt`, 명세 `cli/specs/Line.antt`)**: `text_line cps ≡ spec_text_line cps`, `number_line n cps ≡ spec_number_line n cps`.
+  입력 한 줄의 코드포인트(숫자 모드는 10진 해석 결과 `Option u64` 도)에서 출력 한 줄의 코드포인트 열까지가 명세의 탭 이음(43필드·9필드,
+  `<None>`·`<->` 표기 포함)과 같다. 명세에서 `dash_text` 를 바꾸거나 앞 두 필드 순서를 바꾸면 빌드가 거부한다.
+  **이것은 입출력 수준 정리보다 약하다**: `cli/src/main.rt`(Rust 방언)의 줄 나누기, UTF-8 해석, `str::parse::<u64>`,
+  코드포인트 → UTF-8 출력(`char::from_u32`, 실패 시 U+FFFD — 증명된 함수가 만드는 값에서 일어나는지는 증명하지 않았다), `writeln!` 은 증명 밖이다.
+  syscall 기록에 대한 `ensures io` 정리는 시도하지 않았다. 이 부분은 아래 실제 바이너리 대조로만 확인한다.
+- **증명 안 됨**: 금액 읽기(`amount_to_hangul`)와 `hangul_number` 의 관계(`specs/Number.antt` 의 증명 목표 3). 실행 파일의 입출력(바이트) 수준 정리.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
   곧 "표준 발음법대로"를 뜻하지 않는다. 규정과 같다고 증명된 범위와 다른 곳은 `STANDARDS.md`.
 

@@ -1,0 +1,88 @@
+-- hangul_cli 가 입력 한 줄에 대해 내는 출력 한 줄 (줄바꿈 앞까지)의 코드포인트 목록.
+-- 필드마다 검증된 hangul 크레이트 함수의 명세(specs/ 의 정의)를 그대로 쓰고, 필드 사이에 탭(9)을 넣는다.
+-- 필드 순서는 scripts/e2e.mjs 의 TEXT_FIELDS·NUMBER_FIELDS 와 같다.
+-- 이 명세 밖(증명 밖)인 것: 표준 입력을 줄로 나누고 UTF-8 을 코드포인트로 푸는 일, 숫자 모드의 10진 해석
+-- (Rust 의 `str::parse::<u64>`), 코드포인트를 UTF-8 로 적는 일(유효하지 않은 값은 U+FFFD), 줄바꿈과 출력.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, not, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
+from Rattle.hangul.types use Batchim, Any, Single, Double
+from Rattle.hangul.specs.Syllable use disassemble, choseongs, has_batchim
+from Rattle.hangul.specs.Compose use
+    assemble, remove_last_character, jungseongs, jongseongs, josa, form, pick_index, last_of
+from Rattle.hangul.specs.Keyboard use keys, letters, qwerty_to_hangul
+from Rattle.hangul.specs.Pronunciation use standardize, romanize
+from Rattle.hangul.specs.Number use hangul_number, hangul_mixed, seosusa_word, days_word, susa_word, amount_words
+
+-- ── 글자 ──────────────────────────────────────────────────────────────
+
+-- "true", "false"
+abbrev pub bool_text : Bool → List ℕ
+bool_text true = [ 116, 114, 117, 101 ]
+bool_text false = [ 102, 97, 108, 115, 101 ]
+
+-- "<None>"
+abbrev pub none_text : List ℕ
+none_text = [ 60, 78, 111, 110, 101, 62 ]
+
+-- "<->": 정의역 밖이라 부르지 않은 필드
+abbrev pub dash_text : List ℕ
+dash_text = [ 60, 45, 62 ]
+
+abbrev pub opt_text : Option (List ℕ) → List ℕ
+opt_text None = none_text
+opt_text (Some s) = s
+
+-- ── 탭으로 잇기 ────────────────────────────────────────────────────────
+
+-- acc 뒤에 필드마다 탭과 필드를 붙인다
+abbrev pub tab_after : List ℕ → List (List ℕ) → List ℕ
+tab_after acc [] = acc
+tab_after acc (f ∷ fs) = tab_after (acc ++ (9 ∷ f)) fs
+
+abbrev pub tab_join : List (List ℕ) → List ℕ
+tab_join [] = []
+tab_join (f ∷ fs) = tab_after f fs
+
+-- ── text 모드 (43 필드) ────────────────────────────────────────────────
+
+abbrev pub josa_fields : List ℕ → List (List ℕ)
+josa_fields cps =
+  [ josa cps 0, form 0 (pick_index cps 0), josa cps 1, form 1 (pick_index cps 1),
+    josa cps 2, form 2 (pick_index cps 2), josa cps 3, form 3 (pick_index cps 3),
+    josa cps 4, form 4 (pick_index cps 4), josa cps 5, form 5 (pick_index cps 5),
+    josa cps 6, form 6 (pick_index cps 6), josa cps 7, form 7 (pick_index cps 7),
+    josa cps 8, form 8 (pick_index cps 8), josa cps 9, form 9 (pick_index cps 9),
+    josa cps 10, form 10 (pick_index cps 10), josa cps 11, form 11 (pick_index cps 11),
+    josa cps 12, form 12 (pick_index cps 12), josa cps 13, form 13 (pick_index cps 13) ]
+
+abbrev pub text_fields : List ℕ → List (List ℕ)
+text_fields cps =
+  [ disassemble cps, choseongs cps,
+    bool_text (has_batchim (last_of cps) Any), bool_text (has_batchim (last_of cps) Single),
+    bool_text (has_batchim (last_of cps) Double),
+    opt_text (assemble cps), remove_last_character cps, jungseongs cps, jongseongs cps,
+    keys (disassemble cps), letters cps, opt_text (qwerty_to_hangul cps),
+    opt_text (standardize cps true), opt_text (standardize cps false), opt_text (romanize cps) ]
+  ++ josa_fields cps
+
+abbrev pub text_line : List ℕ → List ℕ
+text_line cps = tab_join (text_fields cps)
+
+-- ── number 모드 (9 필드) ───────────────────────────────────────────────
+-- n 은 입력 줄을 u64 로 읽은 값 (읽을 수 없으면 None), cps 는 입력 줄 그대로.
+
+abbrev pub number_fields : Option ℕ → List ℕ → List (List ℕ)
+number_fields None cps =
+  [ dash_text, dash_text, dash_text, dash_text, dash_text, dash_text, dash_text, dash_text, opt_text (amount_words cps) ]
+number_fields (Some n) cps =
+  [ hangul_number n false, hangul_number n true, hangul_mixed n false, hangul_mixed n true,
+    cond (leb 1 n) (seosusa_word n) dash_text,
+    cond (leb 1 n && leb n 30) (days_word n) dash_text,
+    cond (leb 1 n && leb n 100) (susa_word n false) dash_text,
+    cond (leb 1 n && leb n 100) (susa_word n true) dash_text,
+    opt_text (amount_words cps) ]
+
+abbrev pub number_line : Option ℕ → List ℕ → List ℕ
+number_line n cps = tab_join (number_fields n cps)
