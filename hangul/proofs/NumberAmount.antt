@@ -200,6 +200,14 @@ mid-all = of_all_below 10000 mid_ok refl
 pub emit-all : (g : ℕ) → g < 10000 → emit_ok g ≡ true
 emit-all = of_all_below 10000 emit_ok refl
 
+-- bad 는 넓게 잡은 조건이 아니다: bad 인 묶음은 0 이 아니고 단위를 정말로 빠뜨린다 (emit-all 과 합치면
+-- 맨 앞이 아닌 묶음에서 bad g 는 "0 이 아닌데 단위가 안 나온다" 와 같다).
+abbrev pub drop_ok : ℕ → Bool
+drop_ok g = not (bad g) || (not (eqb g 0) && not (uemit false false (grp4 g)))
+
+pub drop-all : (g : ℕ) → g < 10000 → drop_ok g ≡ true
+drop-all = of_all_below 10000 drop_ok refl
+
 pub list_eqb-eq : (a b : List ℕ) → list_eqb a b ≡ true → a ≡ b
 list_eqb-eq [] [] h = refl
 list_eqb-eq [] (_ ∷ _) h = grind_qf
@@ -585,3 +593,56 @@ pub amount-collision :
     × (amount_words [ 49, 48, 48, 49, 49, 48, 49, 48, 49, 48, 48, 48, 48, 48 ]
       ≡ Some [ 51068, 49901, 51312, 48177, 49901, 52380, 49901 ])
 amount-collision = (refl, refl)
+
+-- ── 보통의 십진 표기 (앞 0 없음) ──────────────────────────────────────
+
+pub all10-strip-case : (d : ℕ) (r : List ℕ) (b : Bool) → eqb d 0 ≡ b → all10 (d ∷ r) ≡ true
+    → all10 (strip_leading r) ≡ true → all10 (strip_leading (d ∷ r)) ≡ true
+all10-strip-case d r true e h ih = grind_qf (e, ih)
+all10-strip-case d r false e h ih = grind_qf (e, h)
+
+pub all10-strip : (xs : List ℕ) → all10 xs ≡ true → all10 (strip_leading xs) ≡ true
+all10-strip [] h = refl
+all10-strip (d ∷ r) h = all10-strip-case d r (eqb d 0) refl h (all10-strip r (grind_qf h))
+
+pub strip-idem-case : (d : ℕ) (r : List ℕ) (b : Bool) → eqb d 0 ≡ b
+    → strip_leading (strip_leading r) ≡ strip_leading r
+    → strip_leading (strip_leading (d ∷ r)) ≡ strip_leading (d ∷ r)
+strip-idem-case d r true e ih = grind_qf (e, ih)
+strip-idem-case d r false e ih = grind_qf e
+
+pub strip-idem : (xs : List ℕ) → strip_leading (strip_leading xs) ≡ strip_leading xs
+strip-idem [] = refl
+strip-idem (d ∷ r) = strip-idem-case d r (eqb d 0) refl (strip-idem r)
+
+-- n 의 십진 표기: 스무 자리에서 앞 0 을 버린 숫자들의 ASCII
+abbrev pub dec : ℕ → List ℕ
+dec n = ascii (strip_leading (pad20 n))
+
+-- ═══ 정리: 보통의 십진 표기로도 같다 ═══
+pub amount-decimal : (n : ℕ) → 0 < n → n < 100000000000000000000 → drops n ≡ false
+    → amount_words (dec n) ≡ Some (fix (hangul_number n false))
+amount-decimal n pos hi hd =
+  let ds = strip_leading (pad20 n) in
+  let a10 = all10-strip (pad20 n) (pad-all10 n hi) in
+  let bd = before-ascii ds a10 in
+  let ad = after-ascii ds a10 in
+  let ns = not-single n pos hi hd in
+  let si = strip-idem (pad20 n) in
+  let id : int_digits (dec n) ≡ ds = grind_qf (bd, ns, si) in
+  let dr : dec_raw (dec n) ≡ [] = grind_qf ad in
+  let ln : length ds ≤ 20 = grind_qf (strip-len (pad20 n)) in
+  let ai = amount-number-int n pos hi hd in
+  let tx : amount_text (dec n) ≡ amount_int ds =
+    grind_qf (id, dr, ns, append-nil (amount_int ds)) in
+  grind_qf (id, ln, tx) ∙ ap Some ai
+
+pub amount-decimal-injective : (n m : ℕ) → 0 < n → 0 < m → n < 100000000000000000000 → m < 100000000000000000000
+    → drops n ≡ false → drops m ≡ false → amount_words (dec n) ≡ amount_words (dec m) → n ≡ m
+amount-decimal-injective n m pn pm hn hm dn dm e =
+  amount-injective n m pn pm hn hm dn dm
+    (amount-number n pn hn dn ∙ sym (amount-decimal n pn hn dn) ∙ e ∙ amount-decimal m pm hm dm ∙ sym (amount-number m pm hm dm))
+
+-- 십진 표기 예: dec 110000000 은 "110000000"
+pub dec-witness : dec 110000000 ≡ [ 49, 49, 48, 48, 48, 48, 48, 48, 48 ]
+dec-witness = refl

@@ -96,9 +96,11 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     (1000·1100·1010·10 …)다. 이때 es-hangul 의 amountToHangul 은 그 묶음의 단위를 빠뜨린다:
     `amount-drop-witness` 110000000 → 일억천 (숫자 읽기는 일억천만). 그 결과 금액 읽기는 단사가 아니다:
     `amount-collision` 10000001101010 과 10011010100000 이 둘 다 일십조백십천십. `drops` 가 거짓인 수끼리는
-    `amount-injective` 로 단사다. 파이썬 미러로 n < 10^20 의 29만여 수를 대조해 `drops` 가 정확히 어긋나는 수만 고른다는 것을
-    먼저 확인했고(어긋나는데 `drops` 가 거짓인 수 0, `drops` 인데 맞는 수 0), es-hangul 실물로 두 예를 확인했다.
-    `drops` 에서 천의 자리 조건을 1 에서 0 으로 좁히거나 `fix` 의 '일' 을 다른 글자로 바꾸면 빌드가 거부한다.
+    `amount-injective` 로 단사다. 앞 0 이 없는 보통의 십진 표기 `dec n` 으로도 같다(`amount-decimal`,
+    `amount-decimal-injective`). `drops` 는 넓게 잡은 조건이 아니다: `drop-all` 은 0..9999 의 모든 묶음에서 `bad` 인 묶음은
+    0 이 아니면서 단위가 나오지 않는다는 것을 계산으로 보인다(`emit-all` 은 반대 방향). 파이썬 미러로 n < 10^20 의 29만여 수를
+    먼저 대조했고, es-hangul 실물로 두 예를 확인했다. `bad` 의 천의 자리 조건을 1 에서 0 으로 좁히거나, 십의 자리 조건을 빼서
+    넓히거나, `fix` 의 '일' 을 다른 글자로 바꾸면 빌드가 거부한다.
     0..9999 묶음은 계산으로, 다섯 묶음을 잇는 것은 맨 앞 묶음의 자리(10^16·10^12·10^8·10^4·1)로 나눈 다섯 경우로.
   - 음절 번호 `compose-index` (`proofs/Roundtrip.antt`, 전부터 있던 것)·`compose-injective` (`proofs/SyllableIndex.antt`, 새것): `a < 19 → b < 21 → t < 28 →`
     `cho_index (compose a b t) ≡ a` 등. `decompose` 의 계약(indices)이 이 세 함수이므로 곧 `decompose (compose a b t) ≡ (a, b, t)`,
