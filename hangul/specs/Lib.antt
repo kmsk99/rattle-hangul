@@ -9,3 +9,5 @@ pub mod Keyboard
 pub mod Number
 -- 표준 발음·로마자
 pub mod Pronunciation
+-- 국립국어원 어문 규정 (로마자 표기법·표준 발음법). es-hangul 과 별개로 규정 원문에서 옮김
+pub mod Standard

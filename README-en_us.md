@@ -60,12 +60,16 @@ The same build checks theorems that relate the specs to each other ([`Roundtrip.
 - **Dubeolsik round trip**: for every string `s` of complete syllables, including the empty one, `qwerty_to_hangul(hangul_to_qwerty(s)) = Some(s)`. Hangul typed on Dubeolsik comes back as the same text.
 - **Number reading is injective**: with the spacing flag fixed, `number_to_hangul` reads different numbers below 10^20 (all of `u64`) as different text. The proof builds a function that reads the text back into the number.
 
+The official rules of the National Institute of Korean Language are also written down, article by article, as a second spec ([`specs/Standard/`](hangul/specs/Standard/)). Theorems show where es-hangul's behaviour agrees with them; where it does not, [STANDARDS.md](STANDARDS.md) (Korean) lists the article and an example.
+
+- **Romanization**: for a pronunciation in standard form (only the seven final sounds of Article 8, and no final ㄱ·ㄷ·ㅂ·ㄹ left before a vowel), the letters `romanize` writes equal a spec copied from Chapter 2 of the Revised Romanization of Korean.
+
 Not proved yet:
 
 - Injectivity of `number_to_hangul_mixed`, and theorems about amount reading (`amount_to_hangul`).
 - Round trips for text with standalone jamo. They do not hold: `ㅗㅏ` becomes `ㅘ`.
 - Theorems about the executable. Today's theorems are about the library.
-- The pronunciation spec follows es-hangul's rule pipeline, so "behaves as specified" does not mean "follows the official standard pronunciation rules".
+- The pronunciation spec follows es-hangul's rule pipeline, so "behaves as specified" does not by itself mean "follows the official standard pronunciation rules". The proved agreement with the official rules, and the known differences, are in [STANDARDS.md](STANDARDS.md).
 
 See [SPEC.md](SPEC.md) (Korean) for the details.
 

@@ -1,0 +1,139 @@
+-- es-hangul 명세(specs/Pronunciation.antt)가 국립국어원 규정 명세(specs/Standard/)와 어디서 같은가.
+-- 정리는 두 명세의 함수로만 말한다. 코드의 계약이 es-hangul 명세를 쓰므로 코드에도 그대로 선다.
+-- 다른 곳은 정리의 조건(예외 술어)으로 드러내고 STANDARDS.md 에 조항·예와 함께 적었다.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from native.List use get_or
+from native.Bool use all_below, of_all_below
+from Rattle.hangul.specs.Pronunciation use
+    is_syllable, cho_of, jung_of, jong_of, cho_roman, vowel_roman, jong_roman, syllable_roman, char_roman,
+    roman_list, romanize, standardize, opt_roman
+from Rattle.hangul.specs.Standard.Romanization use
+    syllable, onset, nucleus, coda, art2_1, art2_2_onset, art2_2_coda, art2_2_coda_before_vowel, vowel,
+    coda_letters, onset_letters, starts_with_vowel, transcribe, seven, stop_or_liquid, pronounced
+from Rattle.hangul.specs.Standard.Romanization use romanize as romanize_std
+
+-- ── 목록이 같은가 (계산으로 확인하는 데 쓴다) ──────────────────────────
+
+abbrev pub same : List ℕ → List ℕ → Bool
+same [] [] = true
+same [] (_ ∷ _) = false
+same (_ ∷ _) [] = false
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+
+pub same-eq : (a b : List ℕ) → same a b ≡ true → a ≡ b
+same-eq [] [] h = refl
+same-eq [] (y ∷ ys) h = grind_qf
+same-eq (x ∷ xs) [] h = grind_qf
+same-eq (x ∷ xs) (y ∷ ys) h =
+  let hx : x ≡ y = grind_qf in
+  let hr : same xs ys ≡ true = grind_qf in
+  grind_qf (same-eq xs ys hr)
+
+-- ── 로마자 표기법: 표가 같다 ─────────────────────────────────────────
+
+-- 제2장 제2항 첫소리: es-hangul 의 초성 로마자 = 규정의 첫소리 표
+pub onset-table : (l : ℕ) → l < 19 → cho_roman l ≡ get_or art2_2_onset l []
+onset-table l h =
+  same-eq (cho_roman l) (get_or art2_2_onset l [])
+    (of_all_below 19 (λ k. same (cho_roman k) (get_or art2_2_onset k [])) refl l h)
+
+-- 제2장 제1항 모음
+pub vowel-table : (v : ℕ) → v < 21 → vowel_roman v ≡ vowel v
+vowel-table v h =
+  same-eq (vowel_roman v) (vowel v) (of_all_below 21 (λ k. same (vowel_roman k) (vowel k)) refl v h)
+
+-- 제2장 제2항 받침 (제8항의 7개 소리, 자음 앞이나 어말)
+abbrev pub coda_agrees : ℕ → Bool
+coda_agrees t = not (seven t) || same (jong_roman t) (get_or art2_2_coda t [])
+
+pub coda-table : (t : ℕ) → t < 28 → seven t ≡ true → jong_roman t ≡ get_or art2_2_coda t []
+coda-table t h hs =
+  let all : coda_agrees t ≡ true = of_all_below 28 (λ k. coda_agrees k) refl t h in
+  same-eq (jong_roman t) (get_or art2_2_coda t []) grind_qf
+
+-- 모음 앞이어도 적는 법이 같은 받침 (ㄴ ㅁ ㅇ, 받침 없음)
+abbrev pub vowel_free : ℕ → Bool
+vowel_free t = not (seven t) || (stop_or_liquid t || same (get_or art2_2_coda_before_vowel t []) (get_or art2_2_coda t []))
+
+pub before-vowel-same : (t : ℕ) → t < 28 → seven t ≡ true → stop_or_liquid t ≡ false
+    → get_or art2_2_coda_before_vowel t [] ≡ get_or art2_2_coda t []
+before-vowel-same t h hs hl =
+  let all : vowel_free t ≡ true = of_all_below 28 (λ k. vowel_free k) refl t h in
+  same-eq (get_or art2_2_coda_before_vowel t []) (get_or art2_2_coda t []) grind_qf
+
+-- 받침 하나: 표준 발음이면 es-hangul 의 받침 로마자와 규정이 같다
+pub coda-agree : (t : ℕ) (b : Bool) → t < 28 → seven t ≡ true → not (stop_or_liquid t && b) ≡ true
+    → jong_roman t ≡ coda_letters t b
+coda-agree t true h hs hb =
+  let hl : stop_or_liquid t ≡ false = grind_qf in
+  coda-table t h hs ∙ sym (before-vowel-same t h hs hl)
+coda-agree t false h hs hb = coda-table t h hs
+
+-- 앞 글자에서 규정이 보는 앞 받침
+abbrev pub prev_coda : ℕ → ℕ
+prev_coda prev = cond (is_syllable prev) (jong_of prev) 0
+
+-- 'ㄹㄹ' 은 'll' (제2장 제2항 붙임 2)
+pub onset-agree : (prev c : ℕ) → is_syllable c ≡ true
+    → cond (eqb (cho_of c) 5 && (is_syllable prev && eqb (jong_of prev) 8)) [ 108 ] (cho_roman (cho_of c))
+      ≡ onset_letters (prev_coda prev) (onset c)
+onset-agree prev c h =
+  let lt : cho_of c < 19 = grind in
+  let e : onset c ≡ cho_of c = refl in
+  grind_qf (onset-table (cho_of c) lt)
+
+-- 음절 하나
+pub syllable-agree : (prev c : ℕ) (rest : List ℕ) → syllable c ≡ true
+    → seven (coda c) ≡ true → not (stop_or_liquid (coda c) && starts_with_vowel rest) ≡ true
+    → char_roman prev c
+      ≡ onset_letters (prev_coda prev) (onset c) ++ (vowel (nucleus c) ++ coda_letters (coda c) (starts_with_vowel rest))
+syllable-agree prev c rest h hs hb =
+  let hc : is_syllable c ≡ true = h in
+  let lv : jung_of c < 21 = grind in
+  let lt : jong_of c < 28 = grind in
+  let o = onset-agree prev c hc in
+  let v = vowel-table (jung_of c) lv in
+  let k = coda-agree (coda c) (starts_with_vowel rest) lt hs hb in
+  grind_qf (o, v, k)
+
+-- 글자 하나를 처리하는 단계. 뒤쪽 글에 대한 결과(ih)를 받아 앞 글자 하나를 붙인다.
+pub transcribe-cons : (prev c : ℕ) (rest : List ℕ) (b : Bool) → syllable c ≡ b → pronounced (c ∷ rest) ≡ true
+    → ((q : ℕ) → pronounced rest ≡ true → roman_list q rest ≡ transcribe (prev_coda q) rest)
+    → roman_list prev (c ∷ rest) ≡ transcribe (prev_coda prev) (c ∷ rest)
+transcribe-cons prev c rest true hb h ih =
+  let hs : seven (coda c) ≡ true = grind_qf in
+  let hn : not (stop_or_liquid (coda c) && starts_with_vowel rest) ≡ true = grind_qf in
+  let hr : pronounced rest ≡ true = grind_qf in
+  let one = syllable-agree prev c rest hb hs hn in
+  let next = ih c hr in
+  let pc : prev_coda c ≡ coda c = grind_qf in
+  grind_qf (one, next, pc)
+transcribe-cons prev c rest false hb h ih =
+  let h32 : c ≡ 32 = grind_qf in
+  let hr : pronounced rest ≡ true = grind_qf in
+  let next = ih c hr in
+  let pc : prev_coda c ≡ 0 = grind_qf in
+  grind_qf (next, pc)
+
+-- 제2장 전체: 표준 발음을 글자로 옮기는 일에서 es-hangul 과 규정이 같다
+pub transcribe-agree : (prev : ℕ) (p : List ℕ) → pronounced p ≡ true → roman_list prev p ≡ transcribe (prev_coda prev) p
+transcribe-agree prev [] h = refl
+transcribe-agree prev (c ∷ rest) h =
+  transcribe-cons prev c rest (syllable c) refl h (λ q hr. transcribe-agree q rest hr)
+
+-- ── 정리 ──────────────────────────────────────────────────────────────
+
+-- 로마자 표기법 제2장: 표준 발음 p 를 es-hangul 이 로마자로 옮긴 결과는 규정대로 옮긴 것과 같다.
+pub roman-standard : (p : List ℕ) → pronounced p ≡ true → roman_list 0 p ≡ romanize_std p
+roman-standard p h = transcribe-agree 0 p h
+
+-- es-hangul romanize 는 발음을 정한 뒤 글자로 옮긴다. 그 발음이 표준 발음의 꼴(제8·13·14항)이면
+-- 결과는 로마자 표기법 제2장대로다.
+pub romanize-standard : (text p : List ℕ) → standardize text false ≡ Some p → pronounced p ≡ true
+    → romanize text ≡ Some (romanize_std p)
+romanize-standard text p e h = ap opt_roman e ∙ ap Some (roman-standard p h)

@@ -85,10 +85,16 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     읽은 글을 수로 되돌리는 `parse_number` 를 명세 쪽에 만들고 `parse_number (hangul_number n s) ≡ n` 을 보였다.
     0..9999 묶음과 단위(만·억·조·경)의 1만 × 5 경우는 계산으로, 다섯 묶음을 잇는 것은 귀납과 산술로.
     한계를 10^21 로 넓히거나 되읽기 표를 하나 틀리게 바꾸면 빌드가 거부한다.
+- **국립국어원 규정과의 정리** (`proofs/Standard.antt`, 규정 명세는 `specs/Standard/`, 자세한 것은 `STANDARDS.md`):
+  - 로마자 표기법 `roman-standard`: `pronounced p ≡ true → roman_list 0 p ≡ romanize_std p`.
+    `romanize_std` 는 국어의 로마자 표기법 제2장(표기 일람·붙임 1·2)을 그대로 옮긴 것이다. `pronounced` 는
+    입력이 표준 발음의 꼴(음절·띄어쓰기만, 받침은 제8항의 7개, 모음 앞에 받침 ㄱ·ㄷ·ㅂ·ㄹ 이 남지 않음)이라는 조건이다.
+    따름정리 `romanize-standard`: `standardize text false ≡ Some p → pronounced p ≡ true → romanize text ≡ Some (romanize_std p)`.
+    규정 표를 하나 틀리게(ㅠ yu → yo, 받침 ㅇ ng → n) 바꾸거나 `pronounced` 의 연음 조건을 빼면 빌드가 거부한다.
 - **증명 안 됨**: 아래 "정리 후보"의 나머지(`decompose (compose …)`, `number_to_hangul_mixed` 단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
   정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이
-  "표준 발음법대로"를 뜻하지 않는다.
+  곧 "표준 발음법대로"를 뜻하지 않는다. 규정과 같다고 증명된 범위와 다른 곳은 `STANDARDS.md`.
 
 ### 실제 바이너리 대조 (`scripts/e2e.mjs`, 컴파일된 `//cli:hangul_cli` vs es-hangul, 불일치 0)
 
