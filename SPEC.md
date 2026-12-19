@@ -113,6 +113,14 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     `clean_text` 는 위 한 자리 정리의 예외 술어를 어절의 모든 자리로 넓힌 것(자음 앞 `differs`, 모음 앞 `inserts_n` 과
     es-hangul 의 자모 이름 종류 0, 어말 받침 'ㅎ' 아님). 한 자리 정리 세 개를 `process` 의 귀납으로 잇고, 띄어쓰기·예외 단어까지 넓혔다.
     모음 앞 자모 이름 조건이나 어말 'ㅎ' 조건을 빼거나, 명세의 어말 받침을 대표음이 아닌 원래 받침으로 바꾸면 빌드가 거부한다.
+  - 형태소 표시 (`proofs/StandardMorpheme.antt`, 규정 명세 `specs/Standard/Morpheme.antt` 의 `pair_marked on m t l v`,
+    표시 m: 0 기본, 1 용언 어간 + 어미, 2 'ㄴ' 첨가 경계, 3·4 사이시옷 원칙·허용). 한 자리 정리이고 글 전체로 넓히지 않았다.
+    `stem-standard`: `eqb l 11 ≡ false → stem_differs hard t l t2 ≡ false → step hard kind … = pair_marked hard 1 t l v`
+    (제24·25항. `stem_differs` 는 `differs` 에서 D24 를 빼고 D11 'ㄺ'+'ㄱ', D25ㅂ, D24겹을 넣은 것).
+    `compound-standard` / `compound-quiet`: `inserts_n t v t2 ≡ true` 이고 `n_ok cv t` 이면 표시 2(제29항), `n_quiet cv t` 이면 표시 0 과 같다.
+    `sai-allowed` / `sai-nasal` / `sai-table`: 제30항 1 은 허용 발음(표시 4), 2 는 원칙·허용 모두, 3 은 예외 낱말 다섯에서만 같다.
+    명세가 규정의 예 70개를 그대로 내는 것도 계산(`ex-1` … `ex-70`)으로 확인한다. 표시가 없으면 글 전체 명세의 `said_phrase` 와 같다(`said-marked-plain`).
+    D11 조건을 빼거나 `n_ok`·`n_quiet` 에 받침 하나를 더하거나 명세의 사이시옷·어미 첫소리·제29항 모음을 바꾸면 빌드가 거부한다.
 - **증명 안 됨**: 아래 "정리 후보"의 나머지(`decompose (compose …)`, `number_to_hangul_mixed` 단사). 실행 파일 바이트에 대한 정리도 아직 없다 —
   정리는 라이브러리에 있고, `cli/` 는 Rust 방언 입출력이다.
 - **발음 모듈의 보장은 약하다**: 명세가 es-hangul 규칙 파이프라인을 그대로 옮긴 것이라, "명세대로 동작"이

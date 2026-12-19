@@ -16,3 +16,5 @@ pub mod Coda
 pub mod Assimilation
 -- 위 한 자리 규칙을 글 전체로
 pub mod Text
+-- 형태소 표시를 받는 조항 (제11항 다만, 제24·25·29·30항)
+pub mod Morpheme

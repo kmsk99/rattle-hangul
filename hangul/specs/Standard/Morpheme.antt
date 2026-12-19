@@ -1,0 +1,106 @@
+-- 표준 발음법 가운데 형태소를 알아야 정해지는 조항(제11항 다만, 제24·25·29·30항)을 조항대로 옮긴 명세.
+-- 원문: 표준어 규정 제2부 (문화체육관광부 고시 제2017-13호)와 국립국어원 해설.
+-- 번호 체계는 Coda.antt 와 같다 (초성 ㄱ0 … ㅎ18, 중성 ㅏ0 … ㅣ20, 종성 없음0 … ㅎ27).
+--
+-- 형태소 정보는 경계마다 붙는 표시(mark) m 으로 받는다. 표시는 낱말을 알아야 정해진다(사전 정보).
+-- 이 명세는 표시를 정하지 않고, 표시가 주어졌을 때의 발음만 정한다.
+--   0  아래 어느 것도 아님. Text.pair_sound 의 기본값 그대로다 (뒤가 모음이면 형식 형태소).
+--   1  용언 어간 + 어미. 제24항(어간 받침 'ㄴ(ㄵ), ㅁ(ㄻ)'), 제25항('ㄼ, ㄾ'), 제11항 다만('ㄺ' + 'ㄱ').
+--   2  'ㄴ' 이 덧나는 합성어·파생어 경계 (제29항). 앞이 자음으로 끝나고 뒤가 '이, 야, 여, 요, 유' 로 시작한다.
+--      해설을 따라 'ㅒ, ㅖ' 로 시작하는 것도 넣는다 (반모음 'ㅣ[j]' 로 시작하는 모든 이중 모음).
+--   3  사이시옷 (제30항), 원칙 발음. 받침 'ㅅ' 이 사이시옷이다.
+--   4  사이시옷 (제30항), 1 의 허용 발음 (사이시옷을 [ㄷ] 으로).
+-- 표시가 그 항의 자리에 맞는지는 mark_fits 가 정한다. 맞지 않는 표시에 대해 이 명세는 기본값을 따르지만 그 값은
+-- 뜻이 없다(예: 사이시옷 표시는 받침 'ㅅ' 에만 붙는다). 정리는 맞는 자리에서만 말한다.
+--
+-- 이 명세가 정하지 않는 것:
+--  * 제10항 다만 '밟-' [밥] (밟고[밥ː꼬]), 제10항 다만 '넓-' [넙] (넓죽하다[넙쭈카다]): 낱말 목록. 표시 1 의 'ㄼ' 은 [ㄹ] 이다.
+--  * 제15항 (실질 형태소 앞의 받침): 표시 2·3 의 자리 밖 (겉옷 같은 것)은 표시 0 의 기본값이다.
+--  * 제29항 다만 (이죽이죽[이중니죽/이주기죽] 의 두 발음), [붙임 2] (띄어 쓴 두 단어), 'ㄴ' 이 덧나지 않는 낱말
+--    (송별연[송ː벼련], 등용문[등용문]): 표시 2 를 붙이지 않으면 된다.
+--  * 소리의 길이 (ː).
+-- on 은 Assimilation.art23 의 것과 같다: false 이면 된소리를 붙이지 않는다 (es-hangul 의 hardConversion 과 견주는 선택지).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, not, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌
+from native.List use get_or
+from Rattle.hangul.specs.Standard.Romanization use onset, nucleus, coda
+from Rattle.hangul.specs.Standard.Coda use word_final
+from Rattle.hangul.specs.Standard.Assimilation use before_consonant, tense_onset
+from Rattle.hangul.specs.Standard.Text use compose_syl, pair_sound
+
+-- ── 제24·25항, 제11항 다만 (표시 1) ───────────────────────────────────
+-- 제24항 어간 받침 'ㄴ(ㄵ), ㅁ(ㄻ)' 뒤에 결합되는 어미의 첫소리 'ㄱ, ㄷ, ㅅ, ㅈ' 은 된소리로 발음한다.
+--        신고[신ː꼬] 앉고[안꼬] 삼고[삼ː꼬] 닮고[담ː꼬]. 다만, 피동·사동의 접미사 '-기-' 는 된소리로 발음하지 않는다
+--        (안기다, 감기다: 어미가 아니므로 표시 0).
+-- 제25항 어간 받침 'ㄼ, ㄾ' 뒤에 결합되는 어미의 첫소리 'ㄱ, ㄷ, ㅅ, ㅈ' 은 된소리로 발음한다. 넓게[널께] 핥다[할따]
+-- 제11항 다만, 용언의 어간 말음 'ㄺ' 은 'ㄱ' 앞에서 [ㄹ] 로 발음한다. 맑게[말께] 묽고[물꼬] (해설: 이 된소리도 제25항과 같은 성격)
+abbrev pub stem_coda : ℕ → Bool
+stem_coda t = eqb t 4 || (eqb t 5 || (eqb t 16 || (eqb t 10 || (eqb t 11 || eqb t 13))))
+
+abbrev pub ending_onset : ℕ → Bool
+ending_onset l = eqb l 0 || (eqb l 3 || (eqb l 9 || eqb l 12))
+
+abbrev pub art24_25 : Bool → ℕ → ℕ → Bool
+art24_25 on t l = on && (stem_coda t && ending_onset l)
+
+abbrev pub stem_ending : Bool → ℕ → ℕ → ℕ → ℕ × ℕ
+stem_ending on t l v =
+  cond (eqb t 9 && eqb l 0) (8, cond on 1 0)
+    (let p = pair_sound on t l v in cond (art24_25 on t l) (p.0, p.1 + 1) p)
+
+-- ── 제29항 (표시 2) ───────────────────────────────────────────────────
+-- 합성어 및 파생어에서, 앞 단어나 접두사의 끝이 자음이고 뒤 단어나 접미사의 첫음절이 '이, 야, 여, 요, 유' 인
+-- 경우에는, 'ㄴ' 음을 첨가하여 [니, 냐, 녀, 뇨, 뉴] 로 발음한다. 막일[망닐] 꽃잎[꼰닙] 내복약[내ː봉냑]
+-- [붙임 1] 'ㄹ' 받침 뒤에 첨가되는 'ㄴ' 음은 [ㄹ] 로 발음한다. 솔잎[솔립] 서울역[서울력]
+-- 덧난 'ㄴ' 은 뒤 음절의 첫소리이고, 앞 받침은 그 'ㄴ' 앞에서 자음 앞의 규칙(대표음, 제18항 비음화, 제20항
+-- 유음화)을 따른다(해설). 그래서 첫소리를 'ㄴ'(2) 으로 놓고 before_consonant 를 쓴다.
+abbrev pub n_vowel : ℕ → Bool
+n_vowel v = eqb v 20 || (eqb v 2 || (eqb v 6 || (eqb v 12 || (eqb v 17 || (eqb v 3 || eqb v 7)))))
+
+abbrev pub art29 : ℕ → ℕ → ℕ → Bool
+art29 t l v = not (eqb t 0) && (eqb l 11 && n_vowel v)
+
+abbrev pub compound : Bool → ℕ → ℕ → ℕ → ℕ × ℕ
+compound on t l v = cond (art29 t l v) (before_consonant on t 2 v) (pair_sound on t l v)
+
+-- ── 제30항 (표시 3, 4) ────────────────────────────────────────────────
+-- 1. 'ㄱ, ㄷ, ㅂ, ㅅ, ㅈ' 으로 시작하는 단어 앞에 사이시옷이 올 때는 이들 자음만을 된소리로 발음하는 것을
+--    원칙으로 하되, 사이시옷을 [ㄷ] 으로 발음하는 것도 허용한다. 냇가[내ː까/낻ː까] 깃발[기빨/긷빨]
+-- 2. 사이시옷 뒤에 'ㄴ, ㅁ' 이 결합되는 경우에는 [ㄴ] 으로 발음한다. 콧날[콛날→콘날] 뱃머리[밷머리→밴머리]
+-- 3. 사이시옷 뒤에 '이' 음이 결합되는 경우에는 [ㄴㄴ] 으로 발음한다. 깻잎[깯닙→깬닙] 뒷윷[뒫ː뉻→뒨ː뉻]
+-- 해설: 2 는 사이시옷이 [ㄷ] 으로 바뀐 뒤 비음에 동화된 것, 3 은 'ㄴ' 첨가(제29항) 뒤 동화된 것이다.
+-- 그래서 1 의 원칙만 따로 적고, 나머지(1 의 허용, 2, 3)는 표시 2 의 규칙 그대로다.
+abbrev pub saisiot : Bool → Bool → ℕ → ℕ → ℕ → ℕ × ℕ
+saisiot on allow t l v =
+  cond (eqb t 19 && tense_onset l) (cond allow 7 0, cond on (l + 1) l) (compound on t l v)
+
+-- ── 표시가 붙은 한 자리 ───────────────────────────────────────────────
+abbrev pub pair_marked : Bool → ℕ → ℕ → ℕ → ℕ → ℕ × ℕ
+pair_marked on m t l v =
+  cond (eqb m 1) (stem_ending on t l v)
+    (cond (eqb m 2) (compound on t l v)
+      (cond (eqb m 3) (saisiot on false t l v)
+        (cond (eqb m 4) (saisiot on true t l v) (pair_sound on t l v))))
+
+-- 표시가 그 항의 자리에 맞는가
+abbrev pub mark_fits : ℕ → ℕ → ℕ → ℕ → Bool
+mark_fits m t l v =
+  eqb m 0 || (eqb m 1
+  || ((eqb m 2 && art29 t l v)
+  || ((eqb m 3 || eqb m 4) && (eqb t 19 && (tense_onset l || (eqb l 2 || (eqb l 6 || (eqb l 11 && n_vowel v))))))))
+
+-- ── 어절 ──────────────────────────────────────────────────────────────
+-- Text.said_word 와 같고, 경계마다 표시 목록 ms 의 다음 값을 쓴다 (목록이 짧으면 0).
+abbrev pub said_marked_from : Bool → ℕ → List ℕ → List ℕ → List ℕ
+said_marked_from _ _ _ [] = []
+said_marked_from on l0 _ (d ∷ []) = [ compose_syl l0 (nucleus d) (word_final (coda d)) ]
+said_marked_from on l0 ms (d ∷ (e ∷ rest)) =
+  let r = pair_marked on (get_or ms 0 0) (coda d) (onset e) (nucleus e) in
+  compose_syl l0 (nucleus d) r.0 ∷ said_marked_from on r.1 (drop 1 ms) (e ∷ rest)
+
+abbrev pub said_marked : Bool → List ℕ → List ℕ → List ℕ
+said_marked _ _ [] = []
+said_marked on ms (d ∷ rest) = said_marked_from on (onset d) ms (d ∷ rest)
