@@ -1,0 +1,168 @@
+-- 제30항(사이시옷) 정리(proofs/StandardMorpheme.antt 의 sai-allowed, sai-nasal)를 글 전체로 넓힌다.
+-- 쓰는 사람이 어절마다 "이 경계의 받침 'ㅅ' 은 사이시옷이다" 를 고르면(sels), 고른 경계 가운데
+--  * 뒤 첫소리가 'ㄱ, ㄷ, ㅂ, ㅅ, ㅈ' 인 곳에는 표시 4 (제30항 1 의 허용 발음, 사이시옷을 [ㄷ]),
+--  * 뒤 첫소리가 'ㄴ, ㅁ' 인 곳에는 표시 3 (제30항 2, 원칙과 허용이 같다)
+-- 을 붙이고, 나머지 경계는 es-hangul 이 가정하는 표시(StandardMorphemeText.es_mark)를 그대로 둔다.
+-- 정리 standardize-sai: 어떻게 고르든 es-hangul 의 standardize 는 그 표시를 붙인 규정 명세와 같은 발음을 낸다.
+-- 곧 es-hangul 은 제30항 1·2 를 글 전체에서 허용 발음대로 읽는다. 제30항 1 의 원칙 발음(표시 3, 냇가[내ː까])과는
+-- 다르고(sai-witness), 제30항 3 ('ㅅ' + '이', 깻잎[깬닙])은 고를 수 없다: es-hangul 은 예외 낱말 다섯에서만 규정과 같다
+-- (sai-table, STANDARDS.md).
+-- 조건은 standardize-marked 와 같다 (mclean_text: D23 겹받침 등 예외 술어가 어절의 모든 자리에서 아니다).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, inl, inr, [], cond, drop, eqb, false, not, true, ℕ,
+    ◌&&◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌||◌, ◌∷◌, ◌++◌
+from std.Path use refl, sym, ap, subst, ◌∙◌, ◌≡◌
+from native.List use get_or
+from native.Bool use all_below, of_all_below
+from Rattle.hangul.specs.Pronunciation use is_syllable, cho_of, jung_of, jong_of, exception, standardize
+from Rattle.hangul.specs.Standard.Romanization use onset, nucleus, coda
+from Rattle.hangul.specs.Standard.Assimilation use tense_onset
+from Rattle.hangul.specs.Standard.Text use words
+from Rattle.hangul.specs.Standard.Morpheme use
+    pair_marked, said_marked_from, said_marked, head_marks, tail_marks, said_marked_words, said_marked_text
+from Rattle.hangul.crate.proofs.StandardText use syl_only, syl_space, all_syl_only, syl-index, words-same, split-syl
+from Rattle.hangul.crate.proofs.StandardMorphemeText use es_mark, es_marks, es_marks_words, es_marks_text, mclean_text,
+    standardize-marked
+
+-- ── 사이시옷 표시 ──────────────────────────────────────────────────────
+
+-- 받침 t, 뒤 첫소리 l 의 경계가 제30항 1·2 의 자리인가 (받침 'ㅅ' 19, 뒤가 된소리가 될 자음이나 'ㄴ, ㅁ')
+abbrev pub sai_at : ℕ → ℕ → Bool
+sai_at t l = eqb t 19 && (tense_onset l || (eqb l 2 || eqb l 6))
+
+-- 제30항 1 은 허용 발음(표시 4), 제30항 2 는 표시 3
+abbrev pub sai_mark : ℕ → ℕ
+sai_mark l = cond (tense_onset l) 4 3
+
+-- 고른 경계(s)가 사이시옷 자리이면 사이시옷 표시, 아니면 원래 표시 m
+abbrev pub sai_pick : Bool → ℕ → ℕ → ℕ → ℕ
+sai_pick s t l m = cond (s && sai_at t l) (sai_mark l) m
+
+-- 어절의 경계마다: sel 의 k 번째 값이 k 번째 경계를 고른다 (목록이 짧으면 고르지 않음)
+abbrev pub sai_marks : List Bool → List ℕ → List ℕ
+sai_marks _ [] = []
+sai_marks _ (d ∷ []) = []
+sai_marks sel (d ∷ (e ∷ rest)) =
+  sai_pick (get_or sel 0 false) (coda d) (onset e) (es_mark (nucleus d) (coda d) (onset e) (nucleus e) (coda e))
+    ∷ sai_marks (drop 1 sel) (e ∷ rest)
+
+abbrev pub sel_head : List (List Bool) → List Bool
+sel_head [] = []
+sel_head (s ∷ _) = s
+
+abbrev pub sel_tail : List (List Bool) → List (List Bool)
+sel_tail [] = []
+sel_tail (_ ∷ rest) = rest
+
+abbrev pub sai_marks_words : List (List Bool) → List (List ℕ) → List (List ℕ)
+sai_marks_words _ [] = []
+sai_marks_words sels (p ∷ ps) = sai_marks (sel_head sels) p ∷ sai_marks_words (sel_tail sels) ps
+
+-- 글 전체: 띄어쓰기로 나눈 어절마다 sels 의 목록 하나
+abbrev pub sai_marks_text : List (List Bool) → List ℕ → List (List ℕ)
+sai_marks_text sels text = sai_marks_words sels (words text)
+
+-- ── 한 자리 (계산) ─────────────────────────────────────────────────────
+
+-- 사이시옷 자리에서 사이시옷 표시와 표시 1 (es-hangul 이 자음 앞에 가정하는 표시)의 결과가 같다
+abbrev pub sai_same : Bool → ℕ → ℕ → Bool
+sai_same on l v =
+  not (tense_onset l || (eqb l 2 || eqb l 6))
+  || (eqb (pair_marked on (sai_mark l) 19 l v).0 (pair_marked on 1 19 l v).0
+      && eqb (pair_marked on (sai_mark l) 19 l v).1 (pair_marked on 1 19 l v).1)
+
+pub sai-same-t : all_below 19 (λ l. all_below 21 (λ v. sai_same true l v)) ≡ true
+sai-same-t = refl
+
+pub sai-same-f : all_below 19 (λ l. all_below 21 (λ v. sai_same false l v)) ≡ true
+sai-same-f = refl
+
+pub sai-same-all : (on : Bool) → all_below 19 (λ l. all_below 21 (λ v. sai_same on l v)) ≡ true
+sai-same-all true = sai-same-t
+sai-same-all false = sai-same-f
+
+pub sai-same-at : (on : Bool) (l v : ℕ) → l < 19 → v < 21 → sai_same on l v ≡ true
+sai-same-at on l v hl hv =
+  let a = of_all_below 19 (λ l. all_below 21 (λ v. sai_same on l v)) (sai-same-all on) l hl in
+  of_all_below 21 (λ v. sai_same on l v) a v hv
+
+-- 고른 경계든 아니든, 한 자리의 결과는 es-hangul 이 가정하는 표시의 결과와 같다
+pub sai-pick-case : (on s : Bool) (cv t l v t2 : ℕ) (b : Bool) → (s && sai_at t l) ≡ b → l < 19 → v < 21
+    → pair_marked on (sai_pick s t l (es_mark cv t l v t2)) t l v ≡ pair_marked on (es_mark cv t l v t2) t l v
+sai-pick-case on s cv t l v t2 false hb hl hv =
+  let e : sai_pick s t l (es_mark cv t l v t2) ≡ es_mark cv t l v t2 = grind_qf hb in
+  ap (λ m. pair_marked on m t l v) e
+sai-pick-case on s cv t l v t2 true hb hl hv =
+  let ht : t ≡ 19 = grind_qf hb in
+  let hs : (tense_onset l || (eqb l 2 || eqb l 6)) ≡ true = grind_qf hb in
+  let e1 : sai_pick s t l (es_mark cv t l v t2) ≡ sai_mark l = grind_qf hb in
+  let m1 : es_mark cv t l v t2 ≡ 1 = grind_qf hs in
+  let q = sai-same-at on l v hl hv in
+  let a = pair_marked on (sai_mark l) 19 l v in
+  let b = pair_marked on 1 19 l v in
+  let h0 : a.0 ≡ b.0 = grind_qf (q, hs) in
+  let h1 : a.1 ≡ b.1 = grind_qf (q, hs) in
+  let ab : a ≡ b = grind_qf (h0, h1) in
+  ap (λ m. pair_marked on m t l v) e1 ∙ ap (λ x. pair_marked on (sai_mark l) x l v) ht ∙ ab
+    ∙ ap (λ x. pair_marked on 1 x l v) (sym ht) ∙ ap (λ m. pair_marked on m t l v) (sym m1)
+
+pub sai-pick-same : (on s : Bool) (cv t l v t2 : ℕ) → l < 19 → v < 21
+    → pair_marked on (sai_pick s t l (es_mark cv t l v t2)) t l v ≡ pair_marked on (es_mark cv t l v t2) t l v
+sai-pick-same on s cv t l v t2 hl hv = sai-pick-case on s cv t l v t2 (s && sai_at t l) refl hl hv
+
+-- ── 어절 ──────────────────────────────────────────────────────────────
+
+pub sai-from : (on : Bool) (sel : List Bool) (l0 : ℕ) (p : List ℕ) → syl_only p ≡ true
+    → said_marked_from on l0 (sai_marks sel p) p ≡ said_marked_from on l0 (es_marks p) p
+sai-from on sel l0 [] h = refl
+sai-from on sel l0 (d ∷ []) h = refl
+sai-from on sel l0 (d ∷ (e ∷ rest)) h =
+  let he : is_syllable e ≡ true = grind_qf in
+  let hr : syl_only (e ∷ rest) ≡ true = grind_qf in
+  let se = syl-index e he in
+  let hl : onset e < 19 = grind_qf se.0 in
+  let hv : nucleus e < 21 = grind_qf se.1 in
+  let m = es_mark (nucleus d) (coda d) (onset e) (nucleus e) (coda e) in
+  let pw = sai-pick-same on (get_or sel 0 false) (nucleus d) (coda d) (onset e) (nucleus e) (coda e) hl hv in
+  let r = pair_marked on m (coda d) (onset e) (nucleus e) in
+  let ih = sai-from on (drop 1 sel) r.1 (e ∷ rest) hr in
+  grind_qf (pw, ih)
+
+pub sai-word : (on : Bool) (sel : List Bool) (p : List ℕ) → syl_only p ≡ true
+    → said_marked on (sai_marks sel p) p ≡ said_marked on (es_marks p) p
+sai-word on sel [] h = refl
+sai-word on sel (d ∷ rest) h = sai-from on sel (onset d) (d ∷ rest) h
+
+pub sai-words : (on : Bool) (sels : List (List Bool)) (ps : List (List ℕ)) → all_syl_only ps ≡ true
+    → said_marked_words on (sai_marks_words sels ps) ps ≡ said_marked_words on (es_marks_words ps) ps
+sai-words on sels [] h = refl
+sai-words on sels (p ∷ []) h =
+  let hp : syl_only p ≡ true = grind_qf in
+  sai-word on (sel_head sels) p hp
+sai-words on sels (p ∷ (q ∷ ps)) h =
+  let hp : syl_only p ≡ true = grind_qf in
+  let hr : all_syl_only (q ∷ ps) ≡ true = grind_qf in
+  let a = sai-word on (sel_head sels) p hp in
+  let b = sai-words on (sel_tail sels) (q ∷ ps) hr in
+  grind_qf (a, b)
+
+-- ═══ 정리: 사이시옷을 어디에 고르든 es-hangul 의 표준 발음 = 사이시옷 표시를 붙인 규정 명세 (글 전체) ═══
+pub standardize-sai : (on : Bool) (sels : List (List Bool)) (text : List ℕ) → syl_space text ≡ true
+    → exception text ≡ None → mclean_text on text ≡ true
+    → standardize text on ≡ Some (said_marked_text on (sai_marks_text sels text) text)
+standardize-sai on sels text hs he hc =
+  let m = standardize-marked on text hs he hc in
+  let hw : all_syl_only (words text) ≡ true = subst (λ ps. all_syl_only ps ≡ true) (words-same text) (split-syl text hs) in
+  let w = sai-words on sels (words text) hw in
+  m ∙ ap Some (sym w)
+
+-- 예: 냇가 (ㅅ + 'ㄱ'), 콧날 (ㅅ + 'ㄴ') 을 사이시옷으로 고르면 es-hangul 의 발음은 [낻까], [콘날] 이고, 이것이 각각
+-- 제30항 1 의 허용 발음, 제30항 2 의 발음이다. 냇가의 원칙 발음 [내까] 와는 다르다.
+pub sai-text-witness : (standardize [ 45255, 44032 ] true ≡ Some (said_marked_text true (sai_marks_text [ [ true ] ] [ 45255, 44032 ]) [ 45255, 44032 ]))
+    × (said_marked_text true (sai_marks_text [ [ true ] ] [ 45255, 44032 ]) [ 45255, 44032 ] ≡ [ 45243, 44620 ])
+    × (said_marked_text true [ [ 3 ] ] [ 45255, 44032 ] ≡ [ 45236, 44620 ])
+    × (standardize [ 53095, 45216 ] true ≡ Some (said_marked_text true (sai_marks_text [ [ true ] ] [ 53095, 45216 ]) [ 53095, 45216 ]))
+    × (said_marked_text true (sai_marks_text [ [ true ] ] [ 53095, 45216 ]) [ 53095, 45216 ] ≡ [ 53080, 45216 ])
+sai-text-witness = (refl, refl, refl, refl, refl)

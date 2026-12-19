@@ -252,7 +252,7 @@ standardize-text : (on : Bool) (text : List ℕ) → syl_space text ≡ true →
 
 ### 증명한 것
 
-[`proofs/StandardMorpheme.antt`](hangul/proofs/StandardMorpheme.antt). 아래 여섯은 한 자리(앞 음절 받침 + 뒤 음절) 정리입니다. 이 가운데 `stem-standard`, `compound-standard`, `compound-quiet`은 아래 "글 전체"에서 4절처럼 글 전체로 넓혔습니다. 사이시옷 정리(`sai-*`)는 한 자리 정리로 남습니다(제30항 1·2의 자리는 글 전체 정리의 표시 1 경계에 들어 있습니다).
+[`proofs/StandardMorpheme.antt`](hangul/proofs/StandardMorpheme.antt). 아래 여섯은 한 자리(앞 음절 받침 + 뒤 음절) 정리입니다. 이 가운데 `stem-standard`, `compound-standard`, `compound-quiet`은 아래 "글 전체"에서 4절처럼 글 전체로 넓혔습니다. 사이시옷 정리 `sai-allowed`·`sai-nasal`은 아래 "사이시옷, 글 전체"(`standardize-sai`)에서 글 전체로 넓혔습니다. `sai-table`은 낱말 다섯의 계산입니다.
 
 ```
 stem-standard : (hard : Bool) (kind cv t l v t2 : ℕ) → (범위) → eqb l 11 ≡ false → stem_differs hard t l t2 ≡ false
@@ -300,6 +300,22 @@ standardize-marked : (on : Bool) (text : List ℕ) → syl_space text ≡ true �
 - 4절 `standardize-text`와의 관계: 4절은 모든 경계를 표시 0으로 보고 D24와 'ㄴ' 첨가 자리 전체를 조건으로 뺐습니다. 이 정리는 자음 앞을 표시 1로 보아 D24를 조건에서 빼고(대신 D11·D25ㅂ·D24겹), 'ㄴ' 첨가 자리 가운데 `n_ok`·`n_quiet` 갈래를 범위에 넣었습니다.
 - 파이썬 대조: 조건을 만족하는 무작위 글 169,663개(경계 표시 0이 59,740, 1이 325,760, 2가 8,983번)에서 불일치 0입니다.
 - 빌드가 거부한 변형: `es_mark`의 `n_ok` 갈래 표시를 0으로 바꿈, 자음 앞 표시를 0으로 바꿈, 조건에서 `nl_hard` 갈래를 허용함, 어절 끝 'ㅎ' 조건을 뺌.
+
+### 사이시옷, 글 전체 (`standardize-sai`)
+
+[`proofs/StandardSai.antt`](hangul/proofs/StandardSai.antt). 쓰는 사람이 어절마다 "이 경계의 받침 'ㅅ'은 사이시옷이다"를 고르는 목록 `sels`를 받습니다. 고른 경계 가운데 제30항 1·2의 자리(받침 'ㅅ' 뒤 첫소리가 'ㄱ, ㄷ, ㅂ, ㅅ, ㅈ' 또는 'ㄴ, ㅁ')에는 사이시옷 표시를 붙이고, 나머지는 `es_marks_text`의 표시를 그대로 둡니다(`sai_marks_text`).
+
+```
+standardize-sai : (on : Bool) (sels : List (List Bool)) (text : List ℕ) → syl_space text ≡ true
+    → exception text ≡ None → mclean_text on text ≡ true
+    → standardize text on ≡ Some (said_marked_text on (sai_marks_text sels text) text)
+```
+
+- 사이시옷 표시는 제30항 1 자리에서 표시 4(허용 발음, 사이시옷을 [ㄷ]으로), 2 자리에서 표시 3입니다(2는 원칙과 허용이 같습니다).
+- 읽는 법: 어느 받침 'ㅅ'을 사이시옷으로 고르든 es-hangul은 그 표시대로 읽습니다. 제30항 1은 허용 발음 [낻까]이고 원칙 [내까]와는 다르며(`sai-text-witness`), 제30항 3('ㅅ' + '이', 깻잎[깬닙])은 이 정리의 자리가 아닙니다. es-hangul은 예외 낱말 다섯에서만 그것과 같습니다(`sai-table`).
+- 조건은 `standardize-marked`와 같습니다. 증명은 사이시옷 자리에서 표시 3·4의 결과가 표시 1의 결과와 같다는 계산(경음화 켬·끔 × 첫소리 19 × 모음 21)을 `standardize-marked` 위에 얹은 것입니다.
+- es-hangul 실물 대조: 받침 'ㅅ' + 된소리될 첫소리·'ㄴ, ㅁ'의 두 음절 98,784가지(뒤 받침이 겹받침·'ㅎ'인 것 제외, 경음화 켬·끔)에서 앞 받침과 뒤 첫소리가 정리의 값과 모두 같았습니다.
+- 빌드가 거부한 변형: 제30항 1 자리의 표시를 원칙(3)으로 바꿈, 사이시옷으로 고를 수 있는 자리에 제30항 3('ㅅ' + 'ㅇ')을 넣음.
 
 ### 표시가 맞을 때도 규정과 다른 곳
 

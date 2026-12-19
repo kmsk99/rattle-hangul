@@ -136,6 +136,11 @@ es-hangul 2.4.0 의 공개 함수 전부를 옮겼다 (`convertAlphabetToQwerty`
     `mclean_text` 는 한 자리 정리의 예외 술어를 어절의 모든 자리로 넓힌 것(자음 앞 `stem_differs`, 모음 앞 자모 이름 종류 0 이고
     `nl_hard` 갈래가 아님, 어말 받침 'ㅎ' 아님). 실제 낱말의 표시가 `es_marks_text` 와 같으면 es-hangul 은 규정대로 읽는다.
     `es_mark` 의 `n_ok` 갈래 표시를 0 으로, 자음 앞 표시를 0 으로 바꾸거나, 조건에서 `nl_hard` 를 허용하거나 어말 'ㅎ' 조건을 빼면 빌드가 거부한다.
+  - 사이시옷, 글 전체 (`proofs/StandardSai.antt`). `standardize-sai`: 같은 조건에서, 쓰는 사람이 어절마다 고른 받침 'ㅅ' 경계(`sels`)
+    가운데 제30항 1·2 자리에 사이시옷 표시(1 은 허용 발음 표시 4, 2 는 표시 3)를 붙이고 나머지는 `es_marks_text` 그대로 둔 표시
+    `sai_marks_text sels text` 로, `standardize text on ≡ Some (said_marked_text on (sai_marks_text sels text) text)`.
+    제30항 1 의 원칙 발음(표시 3)과는 다르고(`sai-text-witness`: 냇가 [낻까] ≠ [내까]), 제30항 3 은 이 정리의 자리가 아니다.
+    1 자리 표시를 3 으로 바꾸거나 고를 수 있는 자리에 'ㅅ' + 'ㅇ' 을 넣으면 빌드가 거부한다.
   - 'ㄴ' 첨가 셋째 갈래 (`proofs/StandardNlHard.antt`). `nl_hard-no-mark`: `inserts_n` 이면서 `n_ok`·`n_quiet` 가 아닌 자리에서
     es-hangul 의 (받침, 첫소리) 는 표시 0~4 어느 것의 규정 결과와도 같지 않다(`same_out … ≡ false`, 값으로는 `nl_hard-differs`).
     경음화 2 × 받침 28 × 뒤 모음 21 × 앞 모음 21 × 뒤 받침 28 을 계산했다. `nl_hard` 에서 `n_ok`·`n_quiet` 조건을 빼면 빌드가 거부한다.
