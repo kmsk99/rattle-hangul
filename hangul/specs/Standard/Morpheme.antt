@@ -29,7 +29,7 @@ from native.List use get_or
 from Rattle.hangul.specs.Standard.Romanization use onset, nucleus, coda
 from Rattle.hangul.specs.Standard.Coda use word_final
 from Rattle.hangul.specs.Standard.Assimilation use before_consonant, tense_onset
-from Rattle.hangul.specs.Standard.Text use compose_syl, pair_sound
+from Rattle.hangul.specs.Standard.Text use compose_syl, pair_sound, words
 
 -- ── 제24·25항, 제11항 다만 (표시 1) ───────────────────────────────────
 -- 제24항 어간 받침 'ㄴ(ㄵ), ㅁ(ㄻ)' 뒤에 결합되는 어미의 첫소리 'ㄱ, ㄷ, ㅅ, ㅈ' 은 된소리로 발음한다.
@@ -104,3 +104,24 @@ said_marked_from on l0 ms (d ∷ (e ∷ rest)) =
 abbrev pub said_marked : Bool → List ℕ → List ℕ → List ℕ
 said_marked _ _ [] = []
 said_marked on ms (d ∷ rest) = said_marked_from on (onset d) ms (d ∷ rest)
+
+-- ── 글 전체 ────────────────────────────────────────────────────────────
+-- 띄어쓰기로 나눈 어절마다 경계 표시 목록을 하나씩 받는다 (mss 의 k 번째 목록이 k 번째 어절의 것).
+-- 어절 안에서는 said_marked 와 같다. 띄어쓰기 처리는 Text.said_words 와 같다. 목록이 모자라면 표시 0 이다.
+abbrev pub head_marks : List (List ℕ) → List ℕ
+head_marks [] = []
+head_marks (ms ∷ _) = ms
+
+abbrev pub tail_marks : List (List ℕ) → List (List ℕ)
+tail_marks [] = []
+tail_marks (_ ∷ rest) = rest
+
+abbrev pub said_marked_words : Bool → List (List ℕ) → List (List ℕ) → List ℕ
+said_marked_words _ _ [] = []
+said_marked_words on mss (p ∷ []) = said_marked on (head_marks mss) p
+said_marked_words on mss (p ∷ (q ∷ ps)) =
+  said_marked on (head_marks mss) p ++ (32 ∷ said_marked_words on (tail_marks mss) (q ∷ ps))
+
+-- 글 전체의 표준 발음 (형태소 표시가 주어졌을 때)
+abbrev pub said_marked_text : Bool → List (List ℕ) → List ℕ → List ℕ
+said_marked_text on mss text = said_marked_words on mss (words text)

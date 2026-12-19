@@ -252,7 +252,7 @@ standardize-text : (on : Bool) (text : List ℕ) → syl_space text ≡ true →
 
 ### 증명한 것
 
-[`proofs/StandardMorpheme.antt`](hangul/proofs/StandardMorpheme.antt). 모두 한 자리(앞 음절 받침 + 뒤 음절) 정리입니다. 4절처럼 글 전체로 넓히지는 않았으므로 4절보다 약합니다.
+[`proofs/StandardMorpheme.antt`](hangul/proofs/StandardMorpheme.antt). 아래 여섯은 한 자리(앞 음절 받침 + 뒤 음절) 정리입니다. 이 가운데 `stem-standard`, `compound-standard`, `compound-quiet`은 아래 "글 전체"에서 4절처럼 글 전체로 넓혔습니다. 사이시옷 정리(`sai-*`)는 한 자리 정리로 남습니다(제30항 1·2의 자리는 글 전체 정리의 표시 1 경계에 들어 있습니다).
 
 ```
 stem-standard : (hard : Bool) (kind cv t l v t2 : ℕ) → (범위) → eqb l 11 ≡ false → stem_differs hard t l t2 ≡ false
@@ -275,6 +275,22 @@ sai-table : 베갯잇·깻잎·나뭇잎·도리깻열·뒷윷 에서 standardiz
   - 파이썬 대조(경음화 켬·끔): 세 갈래가 27,756 / 63,882 / 126,510 경우이고, 셋째 갈래에서 표시 0이나 2와 같은 경우는 0입니다.
 - **제30항** (`sai-allowed`, `sai-nasal`, `sai-table`): 1에서 es-hangul은 허용 발음 [낻까]를 내고 원칙 [내까]와 다릅니다(`sai-witness`). `sai-allowed`는 받침 'ㅅ' 자리의 `consonant-standard`와 같은 내용입니다. 2는 원칙·허용 모두와 같습니다. 3은 es-hangul의 예외 낱말 다섯에서만 같고, 같은 꼴의 다른 낱말(훗일, 뒷일)이나 조사가 붙은 꼴(깻잎을)은 다릅니다.
 - 빌드가 거부한 변형: `stem_differs`에서 D11을 뺌, `n_ok`에 받침 'ㅅ'을 넣음, `n_quiet`에 받침 'ㄴ'을 넣음, 명세에서 사이시옷 원칙과 허용의 받침을 맞바꿈, 사이시옷 뒤 된소리를 뺌, 어미 첫소리에 'ㅂ'을 넣음, 제29항 모음에서 'ㅛ'를 'ㅜ'로 바꿈, `sai-nasal` 계산의 'ㅁ'을 'ㅂ'으로 바꿈, `sai-table`의 깻잎 표시를 0으로 바꿈, 표시 목록이 짧을 때의 기본 표시를 1로 바꿈(`said-marked-plain`).
+
+### 글 전체 (`standardize-marked`)
+
+[`proofs/StandardMorphemeText.antt`](hangul/proofs/StandardMorphemeText.antt). 규정 명세는 `Morpheme.antt`의 `said_marked_text`입니다. 띄어쓰기로 나눈 어절마다 경계 표시 목록을 하나씩 받아 `said_marked`를 적용합니다.
+
+```
+standardize-marked : (on : Bool) (text : List ℕ) → syl_space text ≡ true → exception text ≡ None
+    → mclean_text on text ≡ true → standardize text on ≡ Some (said_marked_text on (es_marks_text text) text)
+```
+
+- `es_marks_text text`: es-hangul이 경계마다 가정하는 표시를 밝힌 것입니다. 뒤 음절이 자음으로 시작하면 표시 1(용언 어간 + 어미), 모음으로 시작하고 es-hangul이 'ㄴ' 첨가를 시도하는 자리(`inserts_n`) 가운데 `n_ok`이면 표시 2, 그 밖은 표시 0입니다.
+- `mclean_text on text`: 한 자리 정리의 예외 술어를 어절의 모든 자리로 넓힌 것입니다. 자음 앞 자리는 `stem_differs`(D11 D25ㅂ D24겹 D23 D19 D20 D18 D12 F-ㅎ)가 아니고, 모음 앞 자리는 es-hangul이 자모 이름(제16항)을 보지 않고 `nl_hard` 갈래(아래 D29)가 아니며, 어절의 마지막 받침이 'ㅎ'이 아닙니다.
+- 읽는 법: 실제 낱말의 경계 표시가 `es_marks_text`와 같으면 es-hangul의 발음은 규정대로입니다. 다르면 그 차이가 곧 표시의 차이입니다. 감기(실제 0, es-hangul 1)는 D24, 꽃잎(실제 2, es-hangul 0)은 D29-0, 솜이불·밭일(실제 2, es-hangul 0)은 D29-이·D29-ㅣ입니다.
+- 4절 `standardize-text`와의 관계: 4절은 모든 경계를 표시 0으로 보고 D24와 'ㄴ' 첨가 자리 전체를 조건으로 뺐습니다. 이 정리는 자음 앞을 표시 1로 보아 D24를 조건에서 빼고(대신 D11·D25ㅂ·D24겹), 'ㄴ' 첨가 자리 가운데 `n_ok`·`n_quiet` 갈래를 범위에 넣었습니다.
+- 파이썬 대조: 조건을 만족하는 무작위 글 169,663개(경계 표시 0이 59,740, 1이 325,760, 2가 8,983번)에서 불일치 0입니다.
+- 빌드가 거부한 변형: `es_mark`의 `n_ok` 갈래 표시를 0으로 바꿈, 자음 앞 표시를 0으로 바꿈, 조건에서 `nl_hard` 갈래를 허용함, 어절 끝 'ㅎ' 조건을 뺌.
 
 ### 표시가 맞을 때도 규정과 다른 곳
 
